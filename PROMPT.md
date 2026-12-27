@@ -1,0 +1,162 @@
+# Build prompt: Kippr, the smoking app of the Robert Rauch-Institut
+
+You are building **Kippr**, a mobile-first web app that helps people at 40C3 (Hamburg Messe, 27 to 30 December 2026) find someone to smoke with. It has the instant "who is here" grid of Grindr, the venue check-in of the luca app, and a group alert that says "I'm going out now". It must be usable during the event, so ship phase 1 before touching phase 2.
+
+The parody institute website already exists in `site/`. Kippr is served from the same domain at `https://robert-rauch-institut.de/app/`. "Kippr" is a working name: keep it in one constant.
+
+## Principles
+
+1. **Check in, never track.** Location is only the area a person picked. Never call the browser Geolocation API, never store coordinates of people, never infer movement.
+2. **Data expires.** A check-in lasts 20 minutes by default and is hard-deleted when it ends. There is no history, not for users and not for admins.
+3. **Consent on both sides.** You are visible only while checked in, and only if you chose to be. Blocking is instant and mutual.
+4. **Works in a bad network.** Thousands of people share the wifi. Small bundle, clear offline state, no lost taps.
+5. **Funny copy, serious security.** The audience will test this app. Assume hostile input everywhere.
+
+## Phase 1: must work at 40C3
+
+### Accounts
+
+Two ways to sign in. No email, no phone number, no real name, no third-party login.
+
+- **Passkey** (WebAuthn): username plus passkey, user verification required, discoverable credentials so sign-in needs no typing. A passkey counts as both factors.
+- **Username and password plus TOTP**: password of at least 12 characters, TOTP mandatory. The account becomes active only after one valid code is entered.
+- Issue 10 single-use recovery codes at sign-up, shown once and stored hashed. One code replaces the lost passkey or TOTP device. For a password account the password is still required. State plainly that there is no other recovery.
+- A signed-in user can add passkeys, remove one (never the last sign-in method), change the password, list and revoke sessions, and delete the account.
+- Require a fresh passkey or TOTP check before changing sign-in methods, regenerating recovery codes or deleting the account.
+- Sign-up asks for confirmation of being 18 or older. Store only the confirmation, not a birth date.
+
+### Profile
+
+Handle, optional pronouns, optional 140-character bio, optional DECT number, tags, and an avatar generated from the handle. No photo upload in phase 1: it needs moderation nobody has time for.
+
+### Tags
+
+Fixed list, stored as keys and translated in the UI. At most 8 per profile.
+
+- **Commitment**: one drag, one cigarette, "nur kurz" (34 minutes), whole pack, long-term smoking relationship, it's complicated with quitting
+- **Smoking**: filter cigarettes, roll-your-own, vape, pipe or cigar, shisha, non-smoker who comes along
+- **Supplies**: have a lighter, need a lighter, can share, need one, have a pocket ashtray
+- **Mood**: small talk, deep tech talk, silence, rant about a talk, fresh air really
+- **Social**: first congress, alone here, speaks German, speaks English, open to flirting
+
+"Open to flirting" is opt-in, off by default, and shown only to people who also set it. Do not mark it as hidden to anyone: simply omit it. No tags for selling, and none for illegal substances.
+
+### Smoking areas and check-in
+
+- List and map of designated smoking areas from `areas.json`, each with live headcount.
+- Check in by tapping an area or scanning a QR code at the area (`/app/a/<area-slug>`). The QR opens the check-in screen; it never checks in without a tap.
+- One active check-in per person. Checking in elsewhere moves you.
+- Choose 10, 20 or 40 minutes, extend with one tap, check out with one tap.
+- Visibility per check-in: everyone, my groups only, or count me only. Remember the last choice. The first default is "my groups only".
+- Headcounts include "count me only" people, but show "1 to 2" for any count below 3 so that a lone person is not exposed. Do not reveal hidden people through any API response, event or timing difference.
+
+### Right now
+
+The home screen: a grid of people who are checked in and visible to you, with handle, avatar, area, tags and minutes left.
+
+- Filter by area and tags. Sort by same area first, then most shared tags.
+- A second status, **"Going out in 5"**, announces an intended area before arriving. It expires after 10 minutes unless converted to a check-in.
+- Tapping a card opens the profile with one action: **"Coming!"**. It notifies the other person with your handle. It can be sent once per person per check-in. There is no free-text chat in phase 1.
+
+### Groups and alerts
+
+- Create a group, share an invite link or QR. Invite links expire after 24 hours and can be revoked. Up to 50 members.
+- Owners can rename, remove members, transfer ownership and delete. When an owner's account is deleted, ownership moves to the longest-standing member; an empty group is deleted.
+- One large button: **"Ich geh eine rauchen"**. Pick group, area and "now" or "in 5 minutes", then send. The last choice is preselected, so the common case takes two taps.
+- Members get a push notification and an in-app alert with **Coming**, **Later** and **Not now**. The sender sees the answers live.
+- Per-group mute, plus a global quiet mode with an end time. At most one alert per person per group every 5 minutes, enforced on the server.
+- Push payloads carry no bio, tags or membership lists.
+
+### Safety
+
+- Block and report from every profile. A block hides both people from each other in the grid, alerts, answers and groups' member lists.
+- Reports go to a protected admin page: suspend, reinstate, dismiss. Admins cannot see check-in visibility choices or group contents. Admin accounts are named in server configuration.
+
+### Pages
+
+Right now (home), Areas, Alert, Groups, Me, plus sign-up, sign-in, public invite and QR landing pages, admin, and a short "what we store" page. Bottom navigation on phones. German and English, chosen from the browser and changeable. A footer link to the institute's Impressum and Datenschutz.
+
+## Venue map
+
+40C3 uses c3nav at `https://40c3.c3nav.de`. The venue is the **Hamburg Messe**, so never reuse data from CCH-era maps.
+
+`areas.json` is the single source of areas. Each entry: `slug`, `name_de`, `name_en`, `where_en`, `level`, `c3nav_id`, `c3nav_url`, and `x`/`y` in c3nav coordinates. Every area must come from c3nav or from official event information, with the source noted. **Never invent an area**: directing people to smoke where it is forbidden is the worst bug this app can have.
+
+The seven areas in `areas.json` were read from the live map on 27 December 2026 and are ready to use. Facts about the API, checked the same day:
+
+- All smoking areas belong to c3nav location group `2340`, slug `smoking`. Fetch `GET /api/v2/map/locations/full/?geometry=false` with header `X-API-Key: anonymous` and keep entries whose `groups` contain `2340`. The response is about 750 KB, so only the server or a script fetches it, never the client.
+- `point` is `[level_id, x, y]`. The map bounds are `[[-164.05, -44.02], [836.95, 555.98]]`.
+- "RaucherInnenbereich" is c3nav's gender-inclusive spelling. It does not mean indoors.
+- "Smokers Area 10" (id 2348) exists but is **not** in the smoking group, so it is left out. Numbers 1 and 7 are not on the map.
+
+Write `npm run areas` to refresh `areas.json` from that group. Show the difference before writing, and never write an empty list. Run it before each deployment.
+
+Each area shows its position in words, a link to `c3nav_url` for routing, and the c3nav map. Normal c3nav pages forbid framing. Use an iframe of `https://40c3.c3nav.de/embed/l/smoking/` for all areas or `/embed/l/a:<c3nav_id>/` for one; these pages carry no framing ban, but confirm on a real phone. Load the iframe only after a tap, because it sends the visitor's IP address to c3nav. Allow only that host in `frame-src`.
+
+If the map cannot load, the area list must still work fully.
+
+## Stack
+
+Keep it boring. One process, one database file, one machine.
+
+- Node 24, TypeScript, Hono, built-in `node:sqlite` in WAL mode
+- Preact and Vite for the client, plain CSS
+- `@simplewebauthn/server` and `@simplewebauthn/browser` for passkeys, `web-push` for notifications, a small QR library. No other runtime dependencies without a stated reason.
+- TOTP with `node:crypto`, checked against the RFC 6238 test vectors
+- Server-Sent Events for live updates, with polling every 30 seconds as fallback
+- Caddy for TLS and static files, systemd for the process
+
+Caddy serves `site/` at `/` and proxies `/app/*` to the process.
+
+### Data
+
+`users`, `passkeys`, `recovery_codes`, `sessions`, `checkins` (user_id unique), `groups`, `group_members`, `invites`, `alerts`, `alert_answers`, `push_subscriptions`, `blocks`, `reports`. Foreign keys on, cascading deletes from `users`. Reports keep the reported handle after deletion for 30 days. Alerts and answers are deleted after 2 hours. A cleanup job runs every minute, and every query also filters by expiry so that a late job never shows stale people.
+
+### Security requirements
+
+- Passwords hashed with scrypt (N=2^17, r=8, p=1) and a per-user salt. Limit concurrent hashes so that sign-in cannot exhaust memory.
+- Session cookies: random 256-bit token, stored hashed, `HttpOnly`, `Secure`, `SameSite=Lax`, path `/app`. Rotate on sign-in.
+- WebAuthn: RP ID `robert-rauch-institut.de`, exact origin check, single-use challenges with a 5-minute lifetime.
+- TOTP: one step of drift, each time step accepted once per account. Encrypt secrets at rest with a key from the environment.
+- Rate limits on sign-in, sign-up, recovery, invites, "Coming!" and alerts, per account and more loosely per IP: the whole venue may share a few addresses.
+- Same sign-in error for unknown user, wrong password and wrong code, with equal work done.
+- Validate every request body on the server. Check `Origin` on state changes. Strict CSP without inline scripts; allow c3nav only if the map needs it.
+- Authorise every read and every event stream message for the person receiving it. Visibility and blocks live in one shared query helper.
+- Push endpoints are attacker-controlled URLs: accept only HTTPS on the known browser push services.
+- No analytics, no third-party requests except c3nav. No IP addresses in application logs; Caddy access logs off.
+
+## Look and tone
+
+Match `site/style.css`: drab packaging brown `#4a412a`, black, white, ember `#c8370a`, and the black-bordered warning box as the signature element. Use the box for alerts and important states only. Dark theme by default, since most smoking happens at night, with contrast of at least 4.5:1. Touch targets of at least 48 px, usable with one cold thumb. Labels stay literal ("Check in", "Leave"); jokes go into empty states, headings and confirmations. Do not copy the logo or design of Grindr, luca, the RKI or any authority. Do not glamorise smoking, and link the free quit line 0800 8 31 31 31 from the Me page.
+
+Accessibility: full keyboard use, screen reader labels, live regions for alerts, reduced motion respected, colour never the only signal.
+
+**Notifications on iPhone work only after the app is added to the Home Screen.** Detect this and show the steps before asking for permission. Ask for permission only after the user joins or creates a group.
+
+## Phase 2: only after phase 1 is live
+
+One-to-one chat with expiry, photos with moderation, lost-and-found for lighters, anonymous smoke statistics for the institute's Lagebericht, other events with their own `areas.json`.
+
+## Tests
+
+Automated:
+
+- TOTP vectors, replayed code rejected, recovery code works exactly once
+- Password sign-in without a TOTP code never creates a session
+- Visibility matrix: everyone, groups only, count only, each against stranger, group member and blocked person, for the grid **and** the event stream
+- Expired check-ins disappear without the cleanup job running
+- Alert reaches unmuted members only, and the 5-minute limit holds under parallel requests
+- Non-members cannot read or alert a group; expired and revoked invites fail
+- `areas.json` entries all have a source and unique slugs
+
+One Playwright run with two phones: A and B sign up with virtual passkeys, B joins A's group by link, A sends an alert, B answers "Coming", A sees it, both check in, both disappear after expiry.
+
+## Deliver
+
+1. Working app in `app/`, with `npm run dev`, `npm test` and `npm run build`
+2. `deploy/` with Caddyfile, systemd unit, environment variable example and a nightly SQLite backup with 7-day retention
+3. Printable QR sheet, one page per area, with the URL in readable text
+4. `README.md` with setup from an empty Debian server in at most 10 commands
+5. In `site/index.html`, replace the text in `#kippr-status` with a link to `/app/`, and extend `site/datenschutz.html` with what Kippr stores and for how long
+
+Commit after each working step. Build in this order: accounts, areas and check-in, right now, groups and alerts, push, safety, deployment. Before calling it done, run the tests and the two-phone run and report what failed or was skipped.
