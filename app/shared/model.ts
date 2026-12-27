@@ -22,6 +22,8 @@ export type Area = {
 }
 export type Profile = {
   id: string; handle: string; pronouns: string; bio: string; dect: string; tags: string[]
+  /** Own lighter design, or empty for the one generated from the nickname. */
+  lighter: string
 }
 export type Me = Profile & {
   lang: string; quietUntil: number; lastVisibility: Visibility; isAdmin: boolean; hasPassword: boolean
@@ -30,7 +32,7 @@ export type Checkin = { id: string; area: string; kind: 'here' | 'soon'; visibil
 export type Person = Profile & { area: string; kind: 'here' | 'soon'; expiresAt: number; pinged: boolean }
 export type Alert = {
   id: string; groupId: string; groupName: string; area: string; startsAt: number; mine: boolean
-  sender: Profile; myAnswer: Answer | null; answers: { handle: string; answer: Answer }[]
+  sender: Profile; myAnswer: Answer | null; answers: { handle: string; lighter: string; answer: Answer }[]
 }
 export type State = {
   me: Me; checkin: Checkin | null

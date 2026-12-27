@@ -64,6 +64,31 @@ try {
   await a.tap('Speichern')
   await a.page.getByText('Gespeichert.').waitFor()
 
+  // Paint a stroke with a finger, a pixel by keyboard, undo one, save.
+  await a.page.getByRole('link', { name: 'Feuerzeug gestalten' }).first().click()
+  await a.page.getByLabel('Selbst malen').check()
+  await a.page.getByLabel('Violett').first().check()
+  const canvas = a.page.locator('.canvas'), box = await canvas.boundingBox()
+  const at = (x, y) => [box.x + (x + .5) * box.width / 10, box.y + (y + .5) * box.height / 12]
+  await a.page.mouse.move(...at(1, 1))
+  await a.page.mouse.down()
+  await a.page.mouse.move(...at(8, 8))
+  await a.page.mouse.up()
+  await canvas.focus()
+  await a.page.keyboard.press('ArrowRight')
+  await a.page.keyboard.press(' ')
+  const pixels = async n => {
+    const drawn = canvas.locator('rect[fill="#7f62c4"]:not(.cursor)')
+    if (n) await drawn.nth(n - 1).waitFor({ state: 'attached' })
+    await drawn.nth(n).waitFor({ state: 'detached' })
+  }
+  await pixels(9) // eight without holes, plus one by keyboard
+  await a.tap('Rückgängig')
+  await pixels(8)
+  await a.shot('lighter')
+  await a.tap('Speichern')
+  await a.page.locator('.who .lighter path[fill="#7f62c4"]').waitFor()
+
   await a.nav('Gruppen')
   await a.page.getByLabel('Name der Gruppe').fill('Küfa-Crew')
   await a.tap('Gruppe erstellen')

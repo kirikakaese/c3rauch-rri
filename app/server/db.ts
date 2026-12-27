@@ -75,6 +75,8 @@ export function openDb(path: string) {
   const raw = new DatabaseSync(path)
   raw.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA busy_timeout=5000')
   raw.exec(SCHEMA)
+  if (!raw.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'lighter'))
+    raw.exec("ALTER TABLE users ADD COLUMN lighter TEXT NOT NULL DEFAULT ''")
   const cache = new Map<string, ReturnType<typeof raw.prepare>>()
   const stmt = (sql: string) => {
     let s = cache.get(sql)

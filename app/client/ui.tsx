@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
-import { LIGHTER_BOX, lighterDefs, lighterFor, lighterShapes } from '../shared/lighter.ts'
+import { LIGHTER_BOX, lighterDefs, lighterFor, lighterShapes, parseDesign } from '../shared/lighter.ts'
 import type { Profile, Visibility } from '../shared/model.ts'
 import { DURATIONS, VISIBILITIES } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, useLive, useUi } from './app.ts'
@@ -20,9 +20,10 @@ export function Link(p: { to: string; class?: string; current?: boolean; label?:
 const DEFS = lighterDefs()
 /** Rendered once per page, every lighter refers to it. */
 export const Defs = () => <svg class="defs" aria-hidden="true"><defs dangerouslySetInnerHTML={{ __html: DEFS }} /></svg>
-export function Lighter({ handle, fuel = .75, lit = false }: { handle: string; fuel?: number; lit?: boolean }) {
-  const { color, pattern } = lighterFor(handle)
-  return <svg class={lit ? 'lighter lit' : 'lighter'} viewBox={LIGHTER_BOX} aria-hidden="true" dangerouslySetInnerHTML={{ __html: lighterShapes(color, pattern, fuel, lit) }} />
+export type Owner = { handle: string; lighter?: string | null }
+export const designOf = (p: Owner) => parseDesign(p.lighter ?? '') ?? lighterFor(p.handle)
+export function Lighter({ of, fuel = .75, lit = false }: { of: Owner; fuel?: number; lit?: boolean }) {
+  return <svg class={lit ? 'lighter lit' : 'lighter'} viewBox={LIGHTER_BOX} aria-hidden="true" dangerouslySetInnerHTML={{ __html: lighterShapes(designOf(of), fuel, lit) }} />
 }
 /** Fuel shows the time left; 40 minutes is a full tank. */
 export const fuelOf = (c: { kind: string; expiresAt: number }, now: number) => (c.kind === 'soon' ? 1 : (c.expiresAt - now) / (40 * 60_000))
@@ -107,7 +108,7 @@ export function ProfileDialog({ p, where, fuel, lit, action, onClose }: { p: Pro
   const { run } = useUi()
   const [reporting, setReporting] = useState(false), [reason, setReason] = useState('')
   return <Dialog title={p.handle} onClose={onClose}>
-    <div class="who"><Lighter handle={p.handle} fuel={fuel} lit={lit} /><div>
+    <div class="who"><Lighter of={p} fuel={fuel} lit={lit} /><div>
       {p.pronouns && <p>{p.pronouns}</p>}{where && <p>{where}</p>}{p.dect && <p>DECT <a class="mono" href={'tel:' + p.dect}>{p.dect}</a></p>}
     </div></div>
     {p.bio && <p class="bio">{p.bio}</p>}

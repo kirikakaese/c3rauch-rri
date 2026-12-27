@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import * as webpush from 'web-push'
+import { BLANK, designText, lighterFor, lighterShapes, parseDesign } from '../shared/lighter.ts'
 import type { State } from '../shared/model.ts'
 import { createApp } from '../server/app.ts'
 import { createSession, newRecoveryCodes } from '../server/auth.ts'
@@ -194,7 +197,7 @@ test('alerts reach unmuted members only and are limited under parallel requests'
   const id = (await b.state()).alerts[0].id
   assert.equal((await b.do('PUT', `/alerts/${id}/answer`, { answer: 'coming' })).status, 200)
   for (const u of [out, blk, a]) assert.equal((await u.do('PUT', `/alerts/${id}/answer`, { answer: 'no' })).status, 404)
-  assert.deepEqual((await a.state()).alerts[0].answers, [{ handle: 'b1', answer: 'coming' }])
+  assert.deepEqual((await a.state()).alerts[0].answers, [{ handle: 'b1', lighter: '', answer: 'coming' }])
 
   // Leaving and rejoining must not reset the limit.
   await b.do('POST', `/groups/${g.id}/alert`, { area: A, when: 'in5' })
@@ -242,6 +245,41 @@ test('safety: reports, suspension, admin and origin checks', async () => {
   assert.equal((await boss.do('GET', '/admin/reports')).body.reports[0].handle, 'b1', 'handle outlives the account')
   assert.equal((await call(a.cookie, 'DELETE', '/checkin', undefined, { origin: 'https://evil.example' })).status, 403)
   assert.equal((await call('', 'GET', '/state')).status, 401)
+})
+
+test('own lighters: strictly checked, and seen by everyone who sees the person', async () => {
+  const { user, group, here } = setup(), a = user('a'), b = user('b')
+  const drawn = 'blue.gold.' + '0'.repeat(25) + BLANK.slice(25)
+  for (const bad of ['blue', 'blue.gold', 'nope.gold.heart', 'blue.gold.toString', 'constructor.gold.heart', 'blue.gold.heart.x', 'blue.gold.012', drawn + '0', drawn.replace('0', '"'), '<svg>', 7])
+    assert.equal((await a.do('PUT', '/me/lighter', { lighter: bad })).status, 400, String(bad))
+  assert.equal((await a.do('PUT', '/me/lighter', { lighter: drawn })).status, 200)
+  assert.equal((await a.state()).me.lighter, drawn)
+  const g = await group(b, a)
+  await here(a)
+  assert.equal((await b.state()).people[0]!.lighter, drawn)
+  await b.do('POST', `/groups/${g.id}/alert`, { area: A, when: 'now' })
+  await a.do('PUT', `/alerts/${(await a.state()).alerts[0]!.id}/answer`, { answer: 'coming' })
+  assert.equal((await b.state()).alerts[0]!.answers[0]!.lighter, drawn)
+  assert.equal((await a.do('PUT', '/me/lighter', { lighter: '' })).status, 200)
+  assert.equal((await a.state()).me.lighter, '')
+
+  assert.ok(parseDesign(designText(lighterFor('a'))))
+  // 25 red pixels: two full rows and half of the third.
+  assert.match(lighterShapes(parseDesign(drawn)!, 1, false), /d="M20 126h60v6h-60zM20 132h60v6h-60zM20 138h30v6h-30z"/)
+})
+
+test('a database from before own lighters keeps its accounts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kippr-')), file = join(dir, 'old.db')
+  openDb(file).close()
+  const old = new DatabaseSync(file)
+  old.exec("ALTER TABLE users DROP COLUMN lighter; INSERT INTO users (id, handle, adult_confirmed, created_at) VALUES ('1', 'old', 1, 0)")
+  old.close()
+  for (let i = 0; i < 2; i++) {
+    const db = openDb(file)
+    assert.equal(db.get('SELECT lighter FROM users WHERE handle = ?', 'old')!.lighter, '')
+    db.close()
+  }
+  rmSync(dir, { recursive: true })
 })
 
 test('push endpoints are limited to browser push services', () => {

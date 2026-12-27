@@ -18,7 +18,7 @@ function MyStatus() {
   const [open, setOpen] = useState<Open>(null)
   const active = c && c.expiresAt > now ? c : null, here = active?.kind === 'here'
   return <section class="mine">
-    <Lighter handle={me.handle} lit={here} fuel={active ? fuelOf(active, now) : 1} />
+    <Lighter of={me} lit={here} fuel={active ? fuelOf(active, now) : 1} />
     <div>
       <h2>{active ? placeOf(active.area) : t('inside')}</h2>
       <p>{active ? `${t(here ? 'minutes_left' : 'starts_in', { n: minutesLeft(active.expiresAt - (here ? 0 : 5 * 60_000), now) })}, ${t(`seen_${active.visibility}` as Key)}` : t('inside_hint')}</p>
@@ -34,7 +34,7 @@ function AlertCard({ a }: { a: Alert }) {
   const { run } = useUi(), now = useNow(), [who, setWho] = useState(false)
   const when = a.startsAt > now ? t('starts_in', { n: minutesLeft(a.startsAt, now) }) : t('starts_now')
   return <article class="card">
-    <button class="person" onClick={() => setWho(true)}><Lighter handle={a.sender.handle} lit />
+    <button class="person" onClick={() => setWho(true)}><Lighter of={a.sender} lit />
       <span><b>{t('alert_says', { who: a.sender.handle })}</b><small>{a.groupName}, {placeOf(a.area)}, {when}</small></span></button>
     <div class="three">{ANSWERS.map(x => <button class={a.myAnswer === x ? 'primary' : ''} aria-pressed={a.myAnswer === x}
       onClick={() => run(() => api('PUT', `/alerts/${a.id}/answer`, { answer: x satisfies Answer }))}>{t(`a_${x}` as Key)}</button>)}</div>
@@ -56,7 +56,7 @@ export function Now() {
     <header class="top"><h1>{t('home_title')}</h1>{everyone.length > 0 && <span>{t('visible_n', { n: everyone.length })}</span>}</header>
     <MyStatus />
     <div aria-live="polite">
-      {s.pings.map(p => <button class="card person" onClick={() => setPinger(p)}><Lighter handle={p.handle} /><span><b>{t('comes', { who: p.handle })}</b></span></button>)}
+      {s.pings.map(p => <button class="card person" onClick={() => setPinger(p)}><Lighter of={p} /><span><b>{t('comes', { who: p.handle })}</b></span></button>)}
       {s.alerts.filter(a => !a.mine && a.myAnswer !== 'no').map(a => <AlertCard key={a.id} a={a} />)}
     </div>
     {everyone.length > 0 && <div class="chips scroll" role="group" aria-label={t('filters')}>
@@ -65,7 +65,7 @@ export function Now() {
         onChange={() => setFilters(filters.includes(o.id) ? filters.filter(f => f !== o.id) : [...filters, o.id])} /><span>{o.label}</span></label>)}
     </div>}
     {people.length ? <ul class="grid">{people.map(p => <li key={p.id}><button class={p.kind === 'here' ? 'tile lit' : 'tile'} onClick={() => setOpen(p.id)}>
-      <Lighter handle={p.handle} lit={p.kind === 'here'} fuel={fuelOf(p, now)} /><b>{p.handle}</b><small>{placeOf(p.area)}</small><small>{status(p)}</small>
+      <Lighter of={p} lit={p.kind === 'here'} fuel={fuelOf(p, now)} /><b>{p.handle}</b><small>{placeOf(p.area)}</small><small>{status(p)}</small>
     </button></li>)}</ul> : <p class="empty">{t(everyone.length ? 'filter_empty' : 'home_empty')}</p>}
     {open && <ProfileDialog p={open} lit={open.kind === 'here'} fuel={fuelOf(open, now)} where={`${placeOf(open.area)}, ${status(open)}`} onClose={() => setOpen('')} action={
       <button class="primary wide" disabled={open.pinged} onClick={() => run(() => api('POST', '/ping', { userId: open.id }))}>{t(open.pinged ? 'coming_sent' : 'coming')}</button>} />}
@@ -101,7 +101,7 @@ export function AlertPage() {
   const [when, setWhen] = useStored('alert-when', 'now', ['now', 'in5'])
   const [busy, setBusy] = useState(false), [again, setAgain] = useState(false), [open, setOpen] = useState<Open>(null)
   const target = groups.some(g => g.id === group) ? group : groups[0]?.id
-  if (!target) return <><h1>{t('alert_title')}</h1><div class="lonely"><Lighter handle={me.handle} fuel={1} /><p>{t('alert_none')}</p><Link class="button primary" to="/groups">{t('groups')}</Link></div></>
+  if (!target) return <><h1>{t('alert_title')}</h1><div class="lonely"><Lighter of={me} fuel={1} /><p>{t('alert_none')}</p><Link class="button primary" to="/groups">{t('groups')}</Link></div></>
   const sent = again ? undefined : alerts.find(a => a.mine && a.groupId === target)
   const coming = sent?.answers.filter(x => x.answer === 'coming') ?? []
   const others = alerts.filter(a => !a.mine)
@@ -109,10 +109,10 @@ export function AlertPage() {
     <h1>{t(sent ? 'alert_sent' : 'alert_title')}</h1>
     {groups.length > 1 && <Choice chips legend={t('alert_group')} value={target} onChange={setGroup} options={groups.map(g => ({ value: g.id, label: g.name }))} />}
     {sent ? <section class="sent" aria-live="polite">
-      <div class="come">{(coming.length ? coming.slice(0, 5) : [{ handle: me.handle }]).map(x => <Lighter key={x.handle} handle={x.handle} lit />)}</div>
+      <div class="come">{(coming.length ? coming.slice(0, 5) : [me]).map(x => <Lighter key={x.handle} of={x} lit />)}</div>
       <h2>{coming.length ? t(coming.length === 1 ? 'one_coming' : 'n_coming', { n: coming.length }) : t('alert_waiting')}</h2>
       <p class="hint">{sent.groupName}, {placeOf(sent.area)}, {sent.startsAt > now ? t('starts_in', { n: minutesLeft(sent.startsAt, now) }) : t('starts_now')}</p>
-      <ul class="rows">{sent.answers.map(x => <li class="row"><span class="mini"><Lighter handle={x.handle} /></span><span><b>{x.handle}</b></span><em class={x.answer === 'coming' ? 'yes' : ''}>{t(`a_${x.answer}` as Key)}</em></li>)}</ul>
+      <ul class="rows">{sent.answers.map(x => <li class="row"><span class="mini"><Lighter of={x} /></span><span><b>{x.handle}</b></span><em class={x.answer === 'coming' ? 'yes' : ''}>{t(`a_${x.answer}` as Key)}</em></li>)}</ul>
       {(!checkin || checkin.expiresAt <= now) && <button class="primary wide" onClick={() => setOpen('here')}>{t('checkin_at', { area: placeOf(sent.area) })}</button>}
       <button class="wide" onClick={() => setAgain(true)}>{t('alert_again')}</button>
       <CheckinDialog kind={open} area={sent.area} onClose={() => setOpen(null)} />
@@ -122,7 +122,7 @@ export function AlertPage() {
       if (await run(() => api('POST', `/groups/${target}/alert`, { area, when }))) setAgain(false)
       setBusy(false)
     }}>
-      <button class="ignite" disabled={busy}><Lighter handle={me.handle} fuel={1} lit={busy} /><b>{t('alert_button')}</b><small>{t('alert_tap', { group: groups.find(g => g.id === target)!.name })}</small></button>
+      <button class="ignite" disabled={busy}><Lighter of={me} fuel={1} lit={busy} /><b>{t('alert_button')}</b><small>{t('alert_tap', { group: groups.find(g => g.id === target)!.name })}</small></button>
       <Choice legend={t('when')} value={when} onChange={setWhen} options={[{ value: 'now', label: t('when_now') }, { value: 'in5', label: t('when_in5') }]} />
       <AreaSelect value={area} onChange={setArea} />
     </form>}
@@ -154,7 +154,7 @@ export function Groups() {
   return <>
     <h1>{t('groups_title')}</h1>
     {groups.length ? <ul class="rows">{groups.map(g => <Row icon="users" label={g.name} to={'/groups/' + g.id} value={[g.owner && t('owner'), g.muted && t('muted')].filter(Boolean).join(', ')} />)}</ul>
-      : <div class="lonely"><Lighter handle={me.handle} fuel={1} /><p>{t('groups_empty')}</p></div>}
+      : <div class="lonely"><Lighter of={me} fuel={1} /><p>{t('groups_empty')}</p></div>}
     <section class="card"><h2>{t('group_new')}</h2><NameForm button={t('group_create')} onSave={name => run(async () => go('/groups/' + (await api('POST', '/groups', { name })).id))} /></section>
     {groups.length > 0 && <PushHint />}
   </>
@@ -178,7 +178,7 @@ export function Group({ id }: { id: string }) {
   return <>
     <header class="top"><Link class="round" to="/groups" label={t('back')}><Icon name="back" size={22} /></Link><h1>{g.name}</h1></header>
     <ul class="shelf">{g.members.map(m => { const c = outside(m); return <li key={m.id}><button onClick={() => m.id === s.me.id ? go('/me') : setWho(m.id)}>
-      <Lighter handle={m.handle} lit={!!c} fuel={c ? fuelOf(c, now) : .75} /><b>{m.handle}</b>{m.owner && <small>{t('owner')}</small>}</button></li> })}</ul>
+      <Lighter of={m} lit={!!c} fuel={c ? fuelOf(c, now) : .75} /><b>{m.handle}</b>{m.owner && <small>{t('owner')}</small>}</button></li> })}</ul>
     <p class="hint">{t('group_outside', { n: g.members.filter(outside).length, max: g.members.length })}</p>
     <ul class="rows">
       {g.owner && <Row icon="qr" label={t('invite')} value={t('invite_hint')} onClick={() => setDialog('invite')} />}
@@ -232,16 +232,17 @@ export function ProfileForm() {
 
 export function MePage() {
   const { me, checkin } = useState$(), { run } = useUi(), now = useNow()
-  const [blocked, setBlocked] = useState<{ id: string; handle: string }[]>([]), [dialog, setDialog] = useState<'quiet' | 'push' | 'blocked' | null>(null)
+  const [blocked, setBlocked] = useState<{ id: string; handle: string; lighter: string }[]>([]), [dialog, setDialog] = useState<'quiet' | 'push' | 'blocked' | null>(null)
   const loadBlocked = async () => setBlocked(await api('GET', '/blocks'))
   useEffect(() => { void loadBlocked().catch(() => {}) }, [])
   const quiet = me.quietUntil > now, here = checkin?.kind === 'here' && checkin.expiresAt > now, close = () => setDialog(null)
   const other = lang === 'de' ? 'en' : 'de'
   return <>
-    <div class="who me"><Lighter handle={me.handle} lit={here} fuel={here ? fuelOf(checkin, now) : 1} /><div><h1>{me.handle}</h1>{me.pronouns && <p>{me.pronouns}</p>}{me.dect && <p>DECT <span class="mono">{me.dect}</span></p>}</div></div>
+    <div class="who me"><Link to="/me/lighter" label={t('edit_lighter')}><Lighter of={me} lit={here} fuel={here ? fuelOf(checkin, now) : 1} /></Link><div><h1>{me.handle}</h1>{me.pronouns && <p>{me.pronouns}</p>}{me.dect && <p>DECT <span class="mono">{me.dect}</span></p>}</div></div>
     {me.bio && <p class="bio">{me.bio}</p>}<Tags tags={me.tags} />
     <ul class="rows">
       <Row icon="pencil" label={t('edit_profile')} to="/me/edit" />
+      <Row icon="palette" label={t('edit_lighter')} to="/me/lighter" />
       <Row icon="moon" label={t('quiet')} value={quiet ? t('quiet_until', { time: time(me.quietUntil) }) : t('quiet_hint')} on={quiet} onClick={() => quiet ? run(() => api('PUT', '/me/quiet', { minutes: 0 })) : setDialog('quiet')} />
       <Row icon="bell" label={t('push')} on={push.enabled()} onClick={() => setDialog('push')} />
       <Row icon="key" label={t('security')} to="/me/security" />
@@ -253,12 +254,12 @@ export function MePage() {
     {dialog === 'quiet' && <Dialog title={t('quiet')} onClose={close}><p>{t('quiet_hint')}</p><div class="three">{[1, 4, 10].map(n =>
       <button onClick={async () => { if (await run(() => api('PUT', '/me/quiet', { minutes: n * 60 }))) close() }}>{t('hours', { n })}</button>)}</div></Dialog>}
     {dialog === 'push' && <Dialog title={t('push')} onClose={close}><PushSettings /></Dialog>}
-    {dialog === 'blocked' && <Dialog title={t('blocked_people')} onClose={close}>{blocked.length ? <ul class="rows">{blocked.map(b => <li class="row"><span class="mini"><Lighter handle={b.handle} /></span><span><b>{b.handle}</b></span>
+    {dialog === 'blocked' && <Dialog title={t('blocked_people')} onClose={close}>{blocked.length ? <ul class="rows">{blocked.map(b => <li class="row"><span class="mini"><Lighter of={b} /></span><span><b>{b.handle}</b></span>
       <button onClick={() => run(async () => { await api('DELETE', '/blocks/' + b.id); await loadBlocked() })}>{t('unblock')}</button></li>)}</ul> : <p>{t('blocked_none')}</p>}</Dialog>}
   </>
 }
 
-type Report = { id: string; userId: string | null; handle: string; reason: string; createdAt: number; bio: string | null; pronouns: string | null; suspended: number | null; reporter: string | null }
+type Report = { id: string; userId: string | null; handle: string; reason: string; createdAt: number; bio: string | null; pronouns: string | null; lighter: string | null; suspended: number | null; reporter: string | null }
 export function Admin() {
   const { run } = useUi(), [d, setD] = useState<{ reports: Report[]; suspended: { id: string; handle: string }[] } | null>(null)
   const load = async () => setD(await api('GET', '/admin/reports'))
@@ -267,7 +268,7 @@ export function Admin() {
   if (!d) return <p>{t('loading')}</p>
   return <><h1>{t('admin')}</h1>
     {!d.reports.length && <p class="empty">{t('admin_none')}</p>}
-    <ul class="list">{d.reports.map(r => <li><div><h2>{r.handle}</h2><p>{r.reason}</p>{r.bio && <p class="muted">{t('bio')}: {r.bio}</p>}
+    <ul class="list">{d.reports.map(r => <li>{r.userId && <Lighter of={r} />}<div><h2>{r.handle}</h2><p>{r.reason}</p>{r.bio && <p class="muted">{t('bio')}: {r.bio}</p>}
       <p class="muted">{date(r.createdAt)} {time(r.createdAt)}{r.reporter && ', ' + t('reported_by', { who: r.reporter })}{!r.userId && ', ' + t('account_gone')}</p></div>
       <div class="end">{r.userId && !r.suspended && <button class="danger" onClick={() => act('PUT', '/users/' + r.userId, { suspended: true })}>{t('suspend')}</button>}
         <button onClick={() => act('DELETE', '/reports/' + r.id)}>{t('dismiss')}</button></div></li>)}</ul>

@@ -3,7 +3,7 @@ import type { Alert, Me, Person, Profile, State } from '../shared/model.ts'
 import type { Db, Row } from './db.ts'
 
 export const ALERT_SHOWN = 30 * 60_000
-const FIELDS = 'u.id, u.handle, u.pronouns, u.bio, u.dect, u.tags'
+const FIELDS = 'u.id, u.handle, u.pronouns, u.bio, u.dect, u.tags, u.lighter'
 
 /** SQL condition: `u` is active and neither side has blocked the other. Binds the viewer twice. */
 export const REACHABLE = `u.suspended = 0
@@ -19,7 +19,7 @@ const VISIBLE = `FROM checkins c JOIN users u ON u.id = c.user_id
 
 export function profile(r: Row, viewerFlirts: boolean): Profile {
   const tags = (JSON.parse(r.tags) as string[]).filter(t => t !== 'flirt' || viewerFlirts)
-  return { id: r.id, handle: r.handle, pronouns: r.pronouns, bio: r.bio, dect: r.dect, tags }
+  return { id: r.id, handle: r.handle, pronouns: r.pronouns, bio: r.bio, dect: r.dect, tags, lighter: r.lighter }
 }
 
 export const flirts = (user: Row) => (JSON.parse(user.tags) as string[]).includes('flirt')
@@ -70,9 +70,9 @@ export function state(db: Db, me: Row, shared: State['counts'], admins: Set<stri
     id: r.alert_id, groupId: r.group_id, groupName: r.group_name, area: r.area, startsAt: r.starts_at,
     mine: r.id === v, sender: profile(r, f), myAnswer: r.answer,
     answers: r.id !== v ? [] : db.all(
-      `SELECT u.handle, x.answer FROM alert_answers x JOIN users u ON u.id = x.user_id
+      `SELECT u.handle, u.lighter, x.answer FROM alert_answers x JOIN users u ON u.id = x.user_id
        WHERE ${REACHABLE} AND x.alert_id = ? ORDER BY x.rowid`, v, v, r.alert_id,
-    ).map(a => ({ handle: a.handle, answer: a.answer })),
+    ).map(a => ({ handle: a.handle, lighter: a.lighter, answer: a.answer })),
   }))
 
   return {

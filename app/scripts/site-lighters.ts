@@ -12,5 +12,5 @@ const lighters: Record<string, [Color, Pattern, number]> = {
 mkdirSync(out, { recursive: true })
 const svg = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="14 26 78 212">${inner}</svg>\n`
 for (const [name, [color, pattern, fuel]] of Object.entries(lighters))
-  writeFileSync(join(out, name + '.svg'), svg(`<defs>${lighterDefs([color])}</defs>${lighterShapes(color, pattern, fuel, false)}`))
+  writeFileSync(join(out, name + '.svg'), svg(`<defs>${lighterDefs([color])}</defs>${lighterShapes({ color, cap: 'steel', art: pattern }, fuel, false)}`))
 writeFileSync(join(out, 'rri-0415.svg'), svg('<path d="M26 92V60q0-10 9-11l26 6q13 3 13 9v28q6 3 6 13v116q0 13-13 13H33q-13 0-13-13V105q0-10 6-13z" fill="none" stroke="#7b8080" stroke-width="1.5" stroke-dasharray="4 4"/>'))

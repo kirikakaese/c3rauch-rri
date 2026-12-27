@@ -33,7 +33,7 @@ const CodeInput = ({ value, onInput }: { value: string; onInput: (v: string) => 
 
 /** With `onUp` the form opens in place, so a scanned QR code or invite keeps its address. */
 export function Welcome({ onUp, onIn }: { onUp?: () => void; onIn?: () => void }) {
-  return <div class="welcome"><h1>{t('welcome')}</h1><p>{t('welcome_text')}</p><Lighter handle="kippe" fuel={.9} lit />
+  return <div class="welcome"><h1>{t('welcome')}</h1><p>{t('welcome_text')}</p><Lighter of={{ handle: 'kippe' }} fuel={.9} lit />
     <div class="stack"><button class="primary" onClick={onUp ?? (() => go('/signup'))}>{t('sign_up')}</button><button onClick={onIn ?? (() => go('/signin'))}>{t('sign_in')}</button></div></div>
 }
 
@@ -51,7 +51,7 @@ export function SignUp({ onCodes }: { onCodes: (c: string[]) => void }) {
       onCodes((await api('POST', '/signup/passkey/verify', { flow, response: await register(options), lang })).codes)
     })
   }}>
-    <header class="mint"><Lighter handle={handle} fuel={1} lit={handle.length > 1} /><div><h1>{t('sign_up')}</h1><p class="hint">{t('your_lighter')}</p></div></header>
+    <header class="mint"><Lighter of={{ handle }} fuel={1} lit={handle.length > 1} /><div><h1>{t('sign_up')}</h1><p class="hint">{t('your_lighter')}</p></div></header>
     <Field label={t('handle')} hint={t('handle_hint')}><input name="username" required minLength={2} maxLength={24} autocomplete="username" autocapitalize="none" spellcheck={false} value={handle} onInput={e => setHandle(e.currentTarget.value.trim())} /></Field>
     <Choice legend={t('method')} value={method} onChange={setMethod} options={METHODS()} />
     {method === 'password' && <Field label={t('password')} hint={t('password_hint')}><input name="password" type="password" required minLength={12} maxLength={256} autocomplete="new-password" value={password} onInput={e => setPassword(e.currentTarget.value)} /></Field>}

@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { randomUUID } from 'node:crypto'
+import { parseDesign } from '../shared/lighter.ts'
 import { ALL_TAGS, ANSWERS, DURATIONS, MAX_TAGS, VISIBILITIES } from '../shared/model.ts'
 import { authRoutes, findSession, leaveGroup } from './auth.ts'
 import { Busy, token } from './crypto.ts'
@@ -81,6 +82,12 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (dect && !/^\d{2,6}$/.test(dect)) throw new Fail(400, 'bad_dect')
     db.run('UPDATE users SET pronouns = ?, bio = ?, dect = ?, tags = ? WHERE id = ?',
       text(b.pronouns, 30), text(b.bio, 140), dect, JSON.stringify(tags), c.get('user').id)
+    return ok(c)
+  })
+  api.put('/me/lighter', async c => {
+    const lighter = text((await body(c)).lighter, 200)
+    if (lighter && !parseDesign(lighter)) throw new Fail(400, 'bad_request')
+    db.run('UPDATE users SET lighter = ? WHERE id = ?', lighter, c.get('user').id)
     return ok(c)
   })
   api.put('/me/lang', async c => {
@@ -262,7 +269,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
 
   // Safety. Unknown ids get the same answer, so these do not reveal who exists.
   api.get('/blocks', c => c.json(db.all(
-    'SELECT u.id, u.handle FROM blocks b JOIN users u ON u.id = b.blocked WHERE b.blocker = ? ORDER BY u.handle', c.get('user').id)))
+    'SELECT u.id, u.handle, u.lighter FROM blocks b JOIN users u ON u.id = b.blocked WHERE b.blocker = ? ORDER BY u.handle', c.get('user').id)))
   api.post('/blocks', async c => {
     const id = text((await body(c)).userId, 36), me = c.get('user').id
     if (id !== me && db.get('SELECT 1 FROM users WHERE id = ?', id)) db.tx(() => {
@@ -291,7 +298,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     await next()
   })
   api.get('/admin/reports', c => c.json({
-    reports: db.all(`SELECT r.id, r.user_id AS userId, r.handle, r.reason, r.created_at AS createdAt, u.bio, u.pronouns, u.suspended, x.handle AS reporter
+    reports: db.all(`SELECT r.id, r.user_id AS userId, r.handle, r.reason, r.created_at AS createdAt, u.bio, u.pronouns, u.lighter, u.suspended, x.handle AS reporter
       FROM reports r LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users x ON x.id = r.reporter_id ORDER BY r.created_at DESC LIMIT 200`),
     suspended: db.all('SELECT id, handle FROM users WHERE suspended = 1 ORDER BY handle'),
   }))

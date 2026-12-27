@@ -7,7 +7,7 @@ import type { Area } from '../shared/model.ts'
 
 const root = join(import.meta.dirname, '../..')
 const origin = process.env.KIPPR_ORIGIN ?? 'https://robert-rauch-institut.de'
-const LIGHTER = `<svg class="lighter" viewBox="0 -50 100 290"><defs>${lighterDefs(['orange'])}</defs>${lighterShapes('orange', 'label', .8, true)}</svg>`
+const LIGHTER = `<svg class="lighter" viewBox="0 -50 100 290"><defs>${lighterDefs(['orange'])}</defs>${lighterShapes({ color: 'orange', cap: 'steel', art: 'label' }, .8, true)}</svg>`
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
 const pages = (JSON.parse(readFileSync(join(root, 'areas.json'), 'utf8')) as Area[]).map(a => {
   const url = `${origin}/app/a/${a.slug}`, q = qrcode(0, 'Q')

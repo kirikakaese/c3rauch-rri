@@ -1,11 +1,14 @@
 // The lighter that stands for a person. Drawn as an SVG string so the app and the site script share it.
 // It contains only fixed shapes and numbers, never text from users.
-const COLORS = {
+// The order of COLORS is part of saved drawings (a digit per pixel): never reorder, only change shades.
+export const COLORS = {
   red: '#d93a26', blue: '#2f7fd0', yellow: '#f0b429', green: '#2f9a5f', white: '#e6e3db',
   black: '#33363c', pink: '#ea7ba2', teal: '#1b9494', orange: '#ee7420', violet: '#7f62c4',
 }
 export type Color = keyof typeof COLORS
-const PATTERNS = {
+export const CAPS = { steel: '#a5a9b0', gold: '#d3a53a', copper: '#c0714a', black: '#3a3d44' }
+export type Cap = keyof typeof CAPS
+export const PATTERNS = {
   plain: '',
   stripes: '<path fill="#fff" opacity=".85" d="M20 150l60-34v14l-60 34zM20 174l60-34v7l-60 34z"/>',
   dot: '<circle cx="50" cy="160" r="19" fill="#f4f1e8"/><circle cx="50" cy="160" r="13" fill="none" stroke="#1c1d20" stroke-width="3"/><path d="M50 151v9l6 5" stroke="#1c1d20" stroke-width="3" fill="none" stroke-linecap="round"/>',
@@ -17,12 +20,35 @@ const PATTERNS = {
 }
 export type Pattern = keyof typeof PATTERNS
 
-export function lighterFor(handle: string): { color: Color; pattern: Pattern } {
+/** `art` is a sticker name or a drawing: one character per pixel, a digit for a colour, "-" for empty. */
+export type Design = { color: Color; cap: Cap; art: string }
+export const COLS = 10, ROWS = 12, PIXEL = 6, TOP = 126, BLANK = '-'.repeat(COLS * ROWS)
+export const isDrawing = (art: string) => /^[-\d]+$/.test(art) && art.length === BLANK.length
+export const designText = (d: Design) => `${d.color}.${d.cap}.${d.art}`
+/** Reads a saved design. Anything unknown gives null, so nothing a user sends reaches the SVG as text. */
+export function parseDesign(s: string): Design | null {
+  const [color = '', cap = '', art = '', ...rest] = s.split('.')
+  return !rest.length && Object.hasOwn(COLORS, color) && Object.hasOwn(CAPS, cap) && (Object.hasOwn(PATTERNS, art) || isDrawing(art))
+    ? { color: color as Color, cap: cap as Cap, art } : null
+}
+const drawing = (art: string) => Object.values(COLORS).map((c, i) => {
+  let d = ''
+  for (const m of art.matchAll(new RegExp(`${i}+`, 'g')))
+    // A run may wrap into the next row, so cut it at row ends.
+    for (let at = m.index, end = at + m[0].length; at < end;) {
+      const n = Math.min(end - at, COLS - at % COLS)
+      d += `M${20 + at % COLS * PIXEL} ${TOP + Math.floor(at / COLS) * PIXEL}h${n * PIXEL}v${PIXEL}h-${n * PIXEL}z`
+      at += n
+    }
+  return d && `<path fill="${c}" d="${d}"/>`
+}).join('')
+
+export function lighterFor(handle: string): Design {
   let h = 2166136261
   for (const c of handle.toLowerCase()) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
   h = (h ^ (h >>> 15)) >>> 0
   const colors = Object.keys(COLORS) as Color[], patterns = Object.keys(PATTERNS) as Pattern[]
-  return { color: colors[h % colors.length]!, pattern: patterns[Math.floor(h / 97) % patterns.length]! }
+  return { color: colors[h % colors.length]!, cap: 'steel', art: patterns[Math.floor(h / 97) % patterns.length]! }
 }
 
 const mix = (hex: string, to: number, a: number) =>
@@ -36,18 +62,18 @@ export const lighterDefs = (colors = Object.keys(COLORS) as Color[]) => colors.m
   return gradient(`l-${n}`, 'x2="1"', [[0, mix(c, 0, .5)], [.12, mix(c, 0, .12)], [.5, c], [.82, mix(c, 0, .1)], [1, mix(c, 0, .58)]])
     + gradient(`e-${n}`, 'x2="1"', [[0, mix(c, 0, .45)], [.2, mix(c, 255, .34)], [.6, mix(c, 255, .22)], [1, mix(c, 0, .45)]])
 }).join('')
-  + gradient('l-metal', 'x2="1"', [[0, '#5b5f66'], [.18, '#e9ebee'], [.34, '#a5a9b0'], [.62, '#d5d8dc'], [1, '#4c5057']])
+  + Object.entries(CAPS).map(([n, c]) => gradient(`m-${n}`, 'x2="1"', [[0, mix(c, 0, .45)], [.18, mix(c, 255, .75)], [.34, c], [.62, mix(c, 255, .5)], [1, mix(c, 0, .55)]])).join('')
   + gradient('l-flame', 'x1="0" y1="1" x2="0" y2="0"', [[0, '#4d8dff', .85], [.16, '#ffb347'], [.55, '#ffd879'], [1, '#ff8a2b', .9]])
   + '<radialGradient id="l-glow"><stop offset="0" stop-color="#ffb45c" stop-opacity=".55"/><stop offset="1" stop-color="#ffb45c" stop-opacity="0"/></radialGradient>'
   + '<clipPath id="l-body"><rect x="20" y="92" width="60" height="142" rx="13"/></clipPath>'
 
 export const LIGHTER_BOX = '0 -50 100 290'
 /** `fuel` runs from 0 to 1. A lit lighter means "here now". */
-export function lighterShapes(color: Color, pattern: Pattern, fuel: number, lit: boolean) {
+export function lighterShapes({ color, cap, art }: Design, fuel: number, lit: boolean) {
   const top = Math.round(100 + (1 - Math.max(0, Math.min(1, fuel))) * 122)
   return (lit ? '<g class="flame"><ellipse cx="40" cy="0" rx="58" ry="50" fill="url(#l-glow)"/><path d="M40 34C24 28 25 8 33-8 38-18 40-28 40-42c9 14 18 26 18 46 0 16-7 27-18 30z" fill="url(#l-flame)"/><path d="M41 32c-7-3-8-14-3-24 5 6 9 12 9 18 0 3-2 5-6 6z" fill="#fff6dc" opacity=".85"/></g>' : '')
     + '<path d="M34 38h12v14H34z" fill="#8b8f96"/><circle cx="64" cy="42" r="14" fill="#2b2d31"/><circle cx="64" cy="42" r="12.5" fill="none" stroke="#9a9ea5" stroke-width="3" stroke-dasharray="2 2"/><circle cx="64" cy="42" r="5" fill="#74787f"/>'
-    + '<path d="M74 54h11q3 0 3 3v8q0 3-3 3H74z" fill="#1d1e21"/><path d="M26 60q0-10 9-11l26 6q13 3 13 9v32H26z" fill="url(#l-metal)"/><path d="M34 62h10M34 69h10" stroke="#3b3e44" stroke-width="2.6" stroke-linecap="round"/>'
-    + `<g clip-path="url(#l-body)"><path d="M20 92h60v142H20z" fill="url(#e-${color})"/><path d="M20 ${top}h60v140H20z" fill="url(#l-${color})"/><ellipse cx="50" cy="${top}" rx="30" ry="2.6" fill="${mix(COLORS[color], 255, .45)}"/>${PATTERNS[pattern]}`
+    + '<path d="M74 54h11q3 0 3 3v8q0 3-3 3H74z" fill="#1d1e21"/><path d="M26 60q0-10 9-11l26 6q13 3 13 9v32H26z" fill="url(#m-' + cap + ')"/><path d="M34 62h10M34 69h10" stroke="#3b3e44" stroke-width="2.6" stroke-linecap="round"/>'
+    + `<g clip-path="url(#l-body)"><path d="M20 92h60v142H20z" fill="url(#e-${color})"/><path d="M20 ${top}h60v140H20z" fill="url(#l-${color})"/><ellipse cx="50" cy="${top}" rx="30" ry="2.6" fill="${mix(COLORS[color], 255, .45)}"/>${isDrawing(art) ? drawing(art) : PATTERNS[art as Pattern]}`
     + '<rect x="27" y="98" width="6" height="128" rx="3" fill="#fff" opacity=".34"/><path d="M72 98h2v128h-2z" fill="#fff" opacity=".14"/><path d="M20 224h60v10H20z" opacity=".28"/><path d="M20 92h60v5H20z" opacity=".25"/></g>'
 }

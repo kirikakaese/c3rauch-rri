@@ -11,16 +11,18 @@ import language from 'lucide-static/icons/languages.svg?raw'
 import leave from 'lucide-static/icons/log-out.svg?raw'
 import map from 'lucide-static/icons/map.svg?raw'
 import moon from 'lucide-static/icons/moon.svg?raw'
+import palette from 'lucide-static/icons/palette.svg?raw'
 import pencil from 'lucide-static/icons/pencil.svg?raw'
 import qr from 'lucide-static/icons/qr-code.svg?raw'
 import route from 'lucide-static/icons/route.svg?raw'
 import shield from 'lucide-static/icons/shield.svg?raw'
 import trash from 'lucide-static/icons/trash-2.svg?raw'
+import undo from 'lucide-static/icons/undo-2.svg?raw'
 import user from 'lucide-static/icons/user-round.svg?raw'
 import users from 'lucide-static/icons/users.svg?raw'
 import x from 'lucide-static/icons/x.svg?raw'
 
-const icons = { ban, bell, alarm, back, next, flag, flame, heart, key, language, leave, map, moon, pencil, qr, route, shield, trash, user, users, x }
+const icons = { ban, bell, alarm, back, next, flag, flame, heart, key, language, leave, map, moon, palette, pencil, qr, route, shield, trash, undo, user, users, x }
 export type IconName = keyof typeof icons
 const inner = Object.fromEntries(Object.entries(icons).map(([k, v]) => [k, v.slice(v.indexOf('>', v.indexOf('<svg')) + 1, v.lastIndexOf('</svg>'))]))
 export const Icon = ({ name, size = 18 }: { name: IconName; size?: number }) => <svg class="icon" width={size} height={size} viewBox="0 0 24 24" fill="none"

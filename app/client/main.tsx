@@ -2,6 +2,7 @@ import { render } from 'preact'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { begin, go, type Ui, UiContext, useLive, useRoute } from './app.ts'
 import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
+import { LighterForm } from './designer.tsx'
 import { errorText, type Key, lang, setLang, t } from './i18n.ts'
 import { Admin, AlertPage, AreaLanding, Areas, Group, Groups, Invite, MePage, Now, Privacy, ProfileForm } from './pages.tsx'
 import * as push from './push.ts'
@@ -61,6 +62,7 @@ function App() {
     if (a === 'i' && b) return <Invite token={b} />
     if (path === '/me') return <MePage />
     if (path === '/me/edit') return <ProfileForm />
+    if (path === '/me/lighter') return <LighterForm />
     if (path === '/me/security') return <Security />
     if (path === '/admin' && live.state.me.isAdmin) return <Admin />
     return <><h1>{t('not_found')}</h1><Link to="/">{t('now')}</Link></>
