@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import * as webpush from 'web-push'
+import type { State } from '../shared/model.ts'
+import { createApp } from '../server/app.ts'
+import { createSession, newRecoveryCodes } from '../server/auth.ts'
+import { totp, totpStep } from '../server/crypto.ts'
+import { cleanup, openDb } from '../server/db.ts'
+import { allowedEndpoint } from '../server/push.ts'
+
+const ORIGIN = 'http://localhost:5173'
+const areas = JSON.parse(readFileSync(join(import.meta.dirname, '../../areas.json'), 'utf8'))
+const [A, B] = areas.map((a: any) => a.slug)
+
+function setup(admins: string[] = []) {
+  const db = openDb(':memory:')
+  const pushed: string[][] = []
+  const { app } = createApp(db, {
+    origin: ORIGIN, key: Buffer.alloc(32, 1), admins: new Set(admins), areas, trustProxy: false, vapid: webpush.generateVAPIDKeys(),
+  }, async ids => { pushed.push(ids) })
+  const call = async (cookie: string, method: string, path: string, json?: unknown, headers = {}) => {
+    const r = await app.request('/app/api' + path, {
+      method, headers: { origin: ORIGIN, cookie, ...headers }, ...(json !== undefined && { body: JSON.stringify(json) }),
+    })
+    return { status: r.status, cookie: r.headers.get('set-cookie')?.split(';')[0] ?? '', body: await r.json() as any }
+  }
+  const user = (handle: string) => {
+    db.run('INSERT INTO users (id, handle, adult_confirmed, created_at) VALUES (?,?,1,0)', handle + '-id', handle)
+    const cookie = 'kippr=' + createSession(db, handle + '-id', 'test')
+    return {
+      id: handle + '-id', cookie,
+      do: (method: string, path: string, json?: unknown) => call(cookie, method, path, json),
+      state: async () => (await call(cookie, 'GET', '/state')).body.state as State,
+      /** First message of the live stream. */
+      stream: async () => {
+        const r = await app.request('/app/api/stream', { headers: { cookie } })
+        const reader = r.body!.getReader()
+        const { value } = await reader.read()
+        await reader.cancel()
+        return JSON.parse(new TextDecoder().decode(value).match(/data: ?(.*)/)![1]!).state as State
+      },
+    }
+  }
+  type U = ReturnType<typeof user>
+  const group = async (owner: U, ...others: U[]) => {
+    const { id } = (await owner.do('POST', '/groups', { name: 'G' })).body
+    const { token } = (await owner.do('POST', `/groups/${id}/invite`, {})).body
+    for (const o of others) assert.equal((await o.do('POST', '/invites/' + token, {})).status, 200)
+    return { id: id as string, token: token as string }
+  }
+  const here = (u: U, visibility = 'all', area = A) => u.do('POST', '/checkin', { area, kind: 'here', minutes: 20, visibility })
+  return { db, call, user, group, here, pushed }
+}
+
+test('TOTP matches the RFC 6238 vectors', () => {
+  const secret = Buffer.from('12345678901234567890')
+  for (const [time, code] of [[59, '94287082'], [1111111109, '07081804'], [1111111111, '14050471'], [1234567890, '89005924'], [2000000000, '69279037'], [20000000000, '65353130']] as const)
+    assert.equal(totp(secret, totpStep(time * 1000), 8), code)
+})
+
+const unbase32 = (s: string) => {
+  const bits = [...s].map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')
+  return Buffer.from(bits.match(/.{8}/g)!.map(b => parseInt(b, 2)))
+}
+
+test('password account: TOTP is mandatory, codes work once', async () => {
+  const { db, call } = setup(['boss'])
+  const post = (path: string, json: unknown) => call('', 'POST', path, json)
+  const password = 'correct horse battery'
+  assert.equal((await post('/signup/password', { handle: 'boss', password, adult: true })).body.error, 'handle_taken')
+  assert.equal((await post('/signup/password', { handle: 'ada', password })).body.error, 'adults_only')
+  assert.equal((await post('/signup/password', { handle: 'ada', password: 'short', adult: true })).body.error, 'weak_password')
+
+  const s = (await post('/signup/password', { handle: 'ada', password, adult: true })).body
+  const secret = unbase32(s.secret), step = totpStep()
+  assert.equal(db.get('SELECT count(*) n FROM users')!.n, 0, 'inactive before the first valid code')
+  assert.equal((await post('/signup/password/confirm', { flow: s.flow, code: 'nope' })).status, 400)
+  const done = await post('/signup/password/confirm', { flow: s.flow, code: totp(secret, step) })
+  assert.equal(done.body.codes.length, 10)
+  assert.equal((await call(done.cookie, 'GET', '/state')).body.state.me.handle, 'ada')
+
+  const fails = await Promise.all([
+    post('/signin/password', { handle: 'ada', password, code: '' }),
+    post('/signin/password', { handle: 'ada', password, code: totp(secret, step) }), // replay
+    post('/signin/password', { handle: 'ada', password: 'wrong', code: totp(secret, step + 1) }),
+    post('/signin/password', { handle: 'nobody', password, code: '123456' }),
+    post('/signin/password', { handle: 'ada', password: 'wrong', code: done.body.codes[0] }),
+  ])
+  for (const f of fails) assert.deepEqual([f.status, f.body.error, f.cookie], [401, 'signin_failed', ''])
+
+  const fine = { handle: 'ADA', password, code: totp(secret, step + 1) }
+  assert.deepEqual((await Promise.all([post('/signin/password', fine), post('/signin/password', fine)])).map(r => r.status).sort(), [200, 401], 'parallel replay')
+  assert.equal((await post('/signin/password', { handle: 'ada', password, code: done.body.codes[0].toLowerCase() })).status, 200)
+  assert.equal((await post('/signin/password', { handle: 'ada', password, code: done.body.codes[0] })).status, 401)
+})
+
+test('passkey account can use a recovery code once, and never loses its last method', async () => {
+  const { db, call, user } = setup()
+  const u = user('ada')
+  db.run("INSERT INTO passkeys VALUES ('k', ?, x'00', 0, '[]', 0)", u.id)
+  const [code] = newRecoveryCodes(db, u.id)
+  assert.equal((await call('', 'POST', '/signin/password', { handle: 'ada', code })).status, 200)
+  assert.equal((await call('', 'POST', '/signin/password', { handle: 'ada', code })).status, 401)
+  assert.equal((await u.do('DELETE', '/account/passkeys/k')).body.error, 'last_method')
+  db.run('UPDATE sessions SET fresh_until = 0')
+  for (const [m, p] of [['DELETE', '/account/me'], ['POST', '/account/recovery'], ['POST', '/account/passkeys/options'], ['DELETE', '/account/passkeys/k'], ['POST', '/account/password'], ['POST', '/account/totp']] as const)
+    assert.equal((await u.do(m, p, m === 'POST' ? {} : undefined)).body.error, 'reauth', p)
+})
+
+test('visibility matrix, for the grid and the stream', async () => {
+  const { user, group, here } = setup()
+  const host = user('host'), friend = user('friend'), stranger = user('stranger'), blocked = user('blocked'), blocker = user('blocker')
+  await group(friend, host, blocked, blocker)
+  await host.do('POST', '/blocks', { userId: blocked.id })
+  await blocker.do('POST', '/blocks', { userId: host.id })
+  const expected = {
+    all: { friend: true, stranger: true, blocked: false, blocker: false },
+    groups: { friend: true, stranger: false, blocked: false, blocker: false },
+    count: { friend: false, stranger: false, blocked: false, blocker: false },
+  }
+  const viewers = { friend, stranger, blocked, blocker }
+  for (const [visibility, row] of Object.entries(expected)) {
+    await here(host, visibility)
+    for (const [name, sees] of Object.entries(row)) {
+      const v = viewers[name as keyof typeof viewers]
+      for (const s of [await v.state(), await v.stream()]) {
+        assert.equal(s.people.some(p => p.id === host.id), sees, `${visibility} / ${name}`)
+        assert.equal(s.counts[A], '1-2')
+        if (!sees) assert.ok(!JSON.stringify(s).includes('host'), `${visibility} / ${name} leaks`)
+      }
+      assert.equal((await v.do('POST', '/ping', { userId: host.id })).status, sees ? 200 : 404)
+    }
+  }
+})
+
+test('flirting is shown only to people who set it too', async () => {
+  const { user, here } = setup()
+  const a = user('a1'), b = user('b1')
+  const save = (u: typeof a, tags: string[]) => u.do('PUT', '/me', { pronouns: '', bio: '', dect: '', tags })
+  await save(a, ['flirt', 'vape'])
+  await here(a)
+  assert.deepEqual((await b.state()).people[0]!.tags, ['vape'])
+  await save(b, ['flirt'])
+  assert.deepEqual((await b.state()).people[0]!.tags, ['flirt', 'vape'])
+  assert.equal((await save(b, ['cocaine'])).status, 400)
+})
+
+test('check-ins: one place, exact counts from three, expiry without cleanup', async () => {
+  const { db, user, here } = setup()
+  const us = ['a1', 'b1', 'c1'].map(user), [a, b] = us as [ReturnType<typeof user>, ReturnType<typeof user>]
+  for (const u of us) await here(u)
+  assert.equal((await a.state()).counts[A], 3)
+  await here(b, 'all', B)
+  assert.deepEqual([(await a.state()).counts[A], (await a.state()).counts[B]], ['1-2', '1-2'])
+  for (let i = 0; i < 5; i++) await a.do('POST', '/checkin/extend', {})
+  assert.ok((await a.state()).checkin!.expiresAt <= Date.now() + 3600_000)
+  db.run('UPDATE checkins SET expires_at = ?', Date.now() - 1)
+  const s = await a.state()
+  assert.deepEqual([s.checkin, s.people, s.counts[A]], [null, [], 0])
+  assert.equal(db.get('SELECT count(*) n FROM checkins')!.n, 3)
+  cleanup(db)
+  assert.equal(db.get('SELECT count(*) n FROM checkins')!.n, 0)
+  assert.equal((await a.do('POST', '/checkin', { area: 'inside', kind: 'here', minutes: 20, visibility: 'all' })).body.error, 'bad_area')
+})
+
+test('"Coming!" once per check-in, and it survives arriving', async () => {
+  const { user, pushed } = setup()
+  const a = user('a1'), b = user('b1')
+  await a.do('POST', '/checkin', { area: A, kind: 'soon', visibility: 'all' })
+  await b.do('POST', '/ping', { userId: a.id })
+  await b.do('POST', '/ping', { userId: a.id })
+  assert.deepEqual(pushed, [[a.id]])
+  await a.do('POST', '/checkin', { area: A, kind: 'here', minutes: 10, visibility: 'all' })
+  assert.deepEqual((await a.state()).pings.map(p => p.handle), ['b1'])
+  assert.equal((await b.state()).people[0]!.pinged, true)
+})
+
+test('alerts reach unmuted members only and are limited under parallel requests', async () => {
+  const { db, user, group, pushed } = setup()
+  const [a, b, muted, quiet, out, blk] = ['a1', 'b1', 'muted', 'quiet', 'out', 'blk'].map(user) as any[]
+  const g = await group(a, b, muted, quiet, blk)
+  await muted.do('PUT', `/groups/${g.id}/mute`, { muted: true })
+  await quiet.do('PUT', '/me/quiet', { minutes: 60 })
+  await blk.do('POST', '/blocks', { userId: a.id })
+  const send = (u: any) => u.do('POST', `/groups/${g.id}/alert`, { area: A, when: 'now' })
+  assert.equal((await send(out)).status, 404)
+  assert.deepEqual((await Promise.all([1, 2, 3, 4].map(() => send(a)))).map(r => r.status).sort(), [200, 429, 429, 429])
+  assert.deepEqual(pushed, [[b.id, muted.id, quiet.id].filter(i => i !== muted.id)]) // the pusher itself drops quiet people
+  const seen = await Promise.all([a, b, muted, quiet, out, blk].map(async u => (await u.state()).alerts.length))
+  assert.deepEqual(seen, [1, 1, 0, 0, 0, 0])
+
+  const id = (await b.state()).alerts[0].id
+  assert.equal((await b.do('PUT', `/alerts/${id}/answer`, { answer: 'coming' })).status, 200)
+  for (const u of [out, blk, a]) assert.equal((await u.do('PUT', `/alerts/${id}/answer`, { answer: 'no' })).status, 404)
+  assert.deepEqual((await a.state()).alerts[0].answers, [{ handle: 'b1', answer: 'coming' }])
+
+  // Leaving and rejoining must not reset the limit.
+  await b.do('POST', `/groups/${g.id}/alert`, { area: A, when: 'in5' })
+  await b.do('DELETE', `/groups/${g.id}/members/${b.id}`)
+  await b.do('POST', '/invites/' + g.token, {})
+  assert.equal((await send(b)).status, 429)
+  cleanup(db, Date.now() + 3 * 3600_000)
+  assert.equal(db.get('SELECT count(*) n FROM alert_answers')!.n, 0)
+})
+
+test('groups: membership, invites, ownership', async () => {
+  const { db, user, group } = setup()
+  const [a, b, c, out] = ['a1', 'b1', 'c1', 'out'].map(user) as any[]
+  const g = await group(a, b, c)
+  for (const [m, p, j] of [['GET', '', undefined], ['PUT', '', { name: 'x' }], ['DELETE', '', undefined], ['PUT', '/mute', { muted: true }], ['POST', '/invite', {}], ['DELETE', '/members/' + b.id, undefined]] as const) {
+    assert.equal((await out.do(m, `/groups/${g.id}${p}`, j)).status, 404, `outsider ${m} ${p}`)
+    if (m !== 'GET' && p !== '/mute') assert.equal((await b.do(m, `/groups/${g.id}${p === '/members/' + b.id ? '/members/' + c.id : p}`, j)).status, 403, `member ${m} ${p}`)
+  }
+  assert.equal((await b.do('GET', '/groups/' + g.id)).body.invite, null)
+  db.run('UPDATE invites SET expires_at = 0')
+  assert.equal((await out.do('POST', '/invites/' + g.token, {})).body.error, 'invite_gone')
+  const { token } = (await a.do('POST', `/groups/${g.id}/invite`, {})).body
+  await a.do('DELETE', `/groups/${g.id}/invite`)
+  assert.equal((await out.do('POST', '/invites/' + token, {})).status, 404)
+
+  assert.equal((await a.do('DELETE', '/account/me')).status, 200)
+  assert.equal((await b.do('GET', '/groups/' + g.id)).body.owner, true)
+  await b.do('POST', '/blocks', { userId: c.id }) // blocking removes them from groups you own
+  assert.equal((await c.do('GET', '/groups/' + g.id)).status, 404)
+  await b.do('DELETE', `/groups/${g.id}/members/${b.id}`)
+  assert.equal(db.get('SELECT count(*) n FROM groups')!.n, 0)
+})
+
+test('safety: reports, suspension, admin and origin checks', async () => {
+  const { db, user, call, here } = setup(['boss'])
+  const [boss, a, b] = ['boss', 'a1', 'b1'].map(user) as any[]
+  await here(b)
+  await a.do('POST', '/reports', { userId: b.id, reason: 'spam everywhere' })
+  assert.equal((await a.do('GET', '/admin/reports')).status, 404)
+  assert.equal((await boss.do('GET', '/admin/reports')).body.reports[0].handle, 'b1')
+  await boss.do('PUT', '/admin/users/' + b.id, { suspended: true })
+  assert.equal((await b.do('GET', '/state')).status, 401)
+  assert.equal((await a.state()).people.length, 0)
+  db.run('DELETE FROM users WHERE id = ?', b.id)
+  assert.equal((await boss.do('GET', '/admin/reports')).body.reports[0].handle, 'b1', 'handle outlives the account')
+  assert.equal((await call(a.cookie, 'DELETE', '/checkin', undefined, { origin: 'https://evil.example' })).status, 403)
+  assert.equal((await call('', 'GET', '/state')).status, 401)
+})
+
+test('push endpoints are limited to browser push services', () => {
+  for (const good of ['https://fcm.googleapis.com/fcm/send/x', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://web.push.apple.com/x', 'https://wns2-am3p.notify.windows.com/w/?token=x'])
+    assert.ok(allowedEndpoint(good), good)
+  for (const bad of ['http://fcm.googleapis.com/x', 'https://127.0.0.1/', 'https://fcm.googleapis.com.evil.example/', 'https://fcm.googleapis.com:8080/', 'https://x@fcm.googleapis.com/', 'nope'])
+    assert.ok(!allowedEndpoint(bad), bad)
+})
+
+test('every smoking area has a source and a unique slug', () => {
+  assert.ok(areas.length > 0)
+  assert.equal(new Set(areas.map((a: any) => a.slug)).size, areas.length)
+  for (const a of areas) for (const k of ['slug', 'name_de', 'name_en', 'where_de', 'where_en', 'c3nav_url', 'source']) assert.ok(a[k], `${a.slug}.${k}`)
+})

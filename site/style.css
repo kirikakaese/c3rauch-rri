@@ -42,6 +42,7 @@ dd{margin:0}
 details{border-top:1px solid #b9b5a9;padding:.9rem 0}
 summary{font-weight:700;cursor:pointer}
 .app{background:var(--ink);color:#fff}
+.button{display:inline-block;background:var(--ember);color:#fff;font-weight:700;padding:.8rem 1.4rem;text-decoration:none}
 footer{background:var(--drab);color:#fff;padding:2rem 0;font-size:.95rem}
 footer a{margin-right:1.25rem}
 mark{background:#ffe27a}

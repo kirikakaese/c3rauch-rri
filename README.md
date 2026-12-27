@@ -1,0 +1,46 @@
+# Robert Rauch-Institut and Kippr
+
+- `site/`: the parody institute, static HTML
+- `app/`: Kippr, the smoking app (Node 24, Hono, SQLite, Preact)
+- `deploy/`: Caddy, systemd, backup, printable QR codes
+- `areas.json`: the designated smoking areas of 40C3, from c3nav
+- `PROMPT.md`: the specification
+
+## Put it on a server
+
+You need a Debian server with 1 GB of memory and DNS for `robert-rauch-institut.de` and `www` pointing to it. Fill in the TODOs in `site/impressum.html` and `site/datenschutz.html` first. Run as root:
+
+```bash
+apt update && apt install -y caddy git curl
+curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && apt install -y nodejs
+useradd --system --no-create-home kippr
+git clone -b claude/epic-galileo-jz1wst https://github.com/kirikakaese/c3rauch-rri /opt/c3rauch-rri
+cd /opt/c3rauch-rri/app && npm ci && npm run build
+(umask 077; cat ../deploy/kippr.env.example > /etc/kippr.env; npm run -s keys >> /etc/kippr.env)
+cp ../deploy/Caddyfile /etc/caddy/Caddyfile && cp ../deploy/kippr* /etc/systemd/system/ && rm /etc/systemd/system/kippr.env.example
+systemctl daemon-reload && systemctl enable --now kippr kippr-backup.timer && systemctl reload caddy
+```
+
+If the repository is private, `git clone` asks for a GitHub login or token.
+
+Then:
+
+1. Save a copy of `/etc/kippr.env` somewhere safe. Without `KIPPR_KEY`, nobody can use 2FA any more.
+2. Create your account in the app, add its nickname to `KIPPR_ADMINS` in `/etc/kippr.env`, run `systemctl restart kippr`. Moderation then appears under "Ich".
+3. Print `deploy/qr-sheet.html` from a browser. Ask the organisers before hanging anything up.
+
+Update: `git pull && npm ci && npm run build && systemctl restart kippr` in `/opt/c3rauch-rri/app`.
+Backups: `/var/lib/kippr/backups`. To restore, stop `kippr`, copy one over `/var/lib/kippr/kippr.db`, delete `kippr.db-wal` and `kippr.db-shm`, and start again.
+
+## Develop
+
+In `app/`, with Node 24:
+
+```bash
+npm ci
+npm run dev                # http://localhost:5173/app/
+npm test                   # types and API tests
+npm run e2e                # two phones in a real browser, needs Playwright: npm i --no-save playwright
+npm run areas              # compare smoking areas with c3nav, add "-- --write" to save
+npm run qr                 # rebuild the QR sheet after areas change
+```

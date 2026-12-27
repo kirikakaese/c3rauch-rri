@@ -1,0 +1,109 @@
+// Shared client state: API calls, live updates, routing, messages.
+import { startAuthentication } from '@simplewebauthn/browser'
+import { createContext } from 'preact'
+import { useContext, useEffect, useState } from 'preact/hooks'
+import areasJson from '../../areas.json' with { type: 'json' }
+import type { Area, State } from '../shared/model.ts'
+
+export const areas = areasJson as Area[]
+export const areaBySlug = (slug: string) => areas.find(a => a.slug === slug)
+
+export class ApiError extends Error {}
+export async function api<T = any>(method: string, path: string, json?: unknown): Promise<T> {
+  const r = await fetch('/app/api' + path, {
+    method, ...(json !== undefined && { body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } }),
+  }).catch(() => { throw new ApiError('offline') })
+  const data = await r.json().catch(() => ({ error: 'server' }))
+  if (!r.ok) {
+    if (data.error === 'signed_out') signedOut()
+    throw new ApiError(data.error ?? 'server')
+  }
+  // The stream is up to a second behind; people should see their own action at once.
+  if (method !== 'GET' && current.state) await refresh()
+  return data
+}
+export async function passkey(options: any) {
+  try { return await startAuthentication({ optionsJSON: options }) } catch { throw new ApiError('passkey_cancelled') }
+}
+
+export type Live = { state: State | null; ready: boolean; online: boolean }
+let current: Live = { state: null, ready: false, online: true }
+let clockOffset = 0
+const listeners = new Set<() => void>()
+const set = (next: Partial<Live>) => { current = { ...current, ...next }; listeners.forEach(f => f()) }
+const receive = (m: { now: number; state: State }) => { clockOffset = m.now - Date.now(); set({ state: m.state, ready: true, online: true }) }
+
+let source: EventSource | null = null
+export async function refresh() {
+  try { receive(await api('GET', '/state')) } catch (e) {
+    if ((e as Error).message !== 'signed_out') set({ online: false, ready: true })
+  }
+}
+function connect() {
+  source?.close()
+  source = new EventSource('/app/api/stream')
+  source.onmessage = e => receive(JSON.parse(e.data))
+  source.onerror = () => { if (source?.readyState !== EventSource.OPEN) void refresh() }
+}
+export async function begin() {
+  await refresh()
+  if (current.state) connect()
+}
+export function signedOut() {
+  source?.close()
+  source = null
+  set({ state: null, ready: true, online: true })
+}
+// Fallback when the stream is down, and an immediate catch-up when the phone wakes.
+setInterval(() => {
+  if (!current.state && current.online) return
+  if (source?.readyState === EventSource.OPEN) return
+  void refresh().then(() => { if (current.state && (!source || source.readyState === EventSource.CLOSED)) connect() })
+}, 30_000)
+document.addEventListener('visibilitychange', () => { if (!document.hidden && current.state) void refresh() })
+
+export function useLive() {
+  const [live, update] = useState(current)
+  useEffect(() => {
+    const f = () => update(current)
+    listeners.add(f)
+    f()
+    return () => { listeners.delete(f) }
+  }, [])
+  return live
+}
+/** Server time, refreshed every 10 seconds, so a wrong phone clock does not matter. */
+export function useNow() {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const i = setInterval(() => tick(n => n + 1), 10_000)
+    return () => clearInterval(i)
+  }, [])
+  return Date.now() + clockOffset
+}
+export const minutesLeft = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 60_000))
+
+const routeListeners = new Set<() => void>()
+export function go(path: string, replace = false) {
+  history[replace ? 'replaceState' : 'pushState'](null, '', '/app' + path)
+  routeListeners.forEach(f => f())
+  scrollTo(0, 0)
+}
+addEventListener('popstate', () => routeListeners.forEach(f => f()))
+export const route = () => location.pathname.replace(/^\/app/, '') || '/'
+export function useRoute() {
+  const [r, update] = useState(route)
+  useEffect(() => {
+    const f = () => update(route())
+    routeListeners.add(f)
+    return () => { routeListeners.delete(f) }
+  }, [])
+  return r
+}
+
+export type Ui = {
+  /** Runs an action; shows failures, offers a retry when offline, asks for confirmation of identity when needed. */
+  run: (action: () => Promise<unknown>, done?: string) => Promise<boolean>
+}
+export const UiContext = createContext<Ui>(null!)
+export const useUi = () => useContext(UiContext)

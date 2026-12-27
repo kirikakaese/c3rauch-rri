@@ -1,0 +1,33 @@
+{
+  "name": "kippr",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
+    "hono": "^5.0.6",
+    "preact": "^11.3.0",
+    "qrcode-generator": "^2.0.4",
+    "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/web-push": "^3.6.4",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "scripts": {
+    "dev": "node --watch server/index.ts & vite",
+    "build": "tsc && vite build",
+    "start": "node server/index.ts",
+    "test": "tsc && node --test 'test/*.test.ts'",
+    "e2e": "vite build && node test/e2e.mjs",
+    "areas": "node scripts/areas.ts",
+    "keys": "node scripts/keys.ts",
+    "qr": "node scripts/qr-sheet.ts"
+  }
+}

@@ -1,0 +1,23 @@
+[Unit]
+Description=Kippr
+After=network.target
+
+[Service]
+User=kippr
+WorkingDirectory=/opt/c3rauch-rri/app
+EnvironmentFile=/etc/kippr.env
+ExecStart=/usr/bin/node server/index.ts
+Restart=always
+RestartSec=2
+StateDirectory=kippr
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

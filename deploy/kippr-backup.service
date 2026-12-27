@@ -1,0 +1,12 @@
+[Unit]
+Description=Kippr backup
+
+[Service]
+Type=oneshot
+User=kippr
+WorkingDirectory=/opt/c3rauch-rri/app
+EnvironmentFile=/etc/kippr.env
+ExecStart=/usr/bin/node scripts/backup.ts
+StateDirectory=kippr
+StateDirectoryMode=0700
+UMask=0077

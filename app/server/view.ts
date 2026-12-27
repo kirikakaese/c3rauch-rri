@@ -1,0 +1,95 @@
+// Everything one person may see about others is decided here, for the API and the live stream alike.
+import type { Alert, Me, Person, Profile, State } from '../shared/model.ts'
+import type { Db, Row } from './db.ts'
+
+export const ALERT_SHOWN = 30 * 60_000
+const FIELDS = 'u.id, u.handle, u.pronouns, u.bio, u.dect, u.tags'
+
+/** SQL condition: `u` is active and neither side has blocked the other. Binds the viewer twice. */
+export const REACHABLE = `u.suspended = 0
+  AND NOT EXISTS (SELECT 1 FROM blocks WHERE blocker = ? AND blocked = u.id)
+  AND NOT EXISTS (SELECT 1 FROM blocks WHERE blocker = u.id AND blocked = ?)`
+
+/** People checked in and visible to the viewer. Binds: viewer x2, now, viewer x2. */
+const VISIBLE = `FROM checkins c JOIN users u ON u.id = c.user_id
+  WHERE ${REACHABLE} AND c.expires_at > ? AND c.user_id <> ?
+  AND (c.visibility = 'all' OR (c.visibility = 'groups' AND EXISTS (
+    SELECT 1 FROM group_members a JOIN group_members b ON a.group_id = b.group_id
+    WHERE a.user_id = ? AND b.user_id = c.user_id)))`
+
+export function profile(r: Row, viewerFlirts: boolean): Profile {
+  const tags = (JSON.parse(r.tags) as string[]).filter(t => t !== 'flirt' || viewerFlirts)
+  return { id: r.id, handle: r.handle, pronouns: r.pronouns, bio: r.bio, dect: r.dect, tags }
+}
+
+export const flirts = (user: Row) => (JSON.parse(user.tags) as string[]).includes('flirt')
+
+export const visibleCheckin = (db: Db, viewer: string, target: string) =>
+  db.get(`SELECT c.id ${VISIBLE} AND c.user_id = ?`, viewer, viewer, Date.now(), viewer, viewer, target)
+
+export function members(db: Db, viewer: Row, groupId: string) {
+  return db.all(
+    `SELECT ${FIELDS}, g.owner_id = u.id AS owner FROM group_members m JOIN users u ON u.id = m.user_id
+     JOIN groups g ON g.id = m.group_id WHERE ${REACHABLE} AND m.group_id = ? ORDER BY m.joined_at, m.rowid`,
+    viewer.id, viewer.id, groupId,
+  ).map(r => ({ ...profile(r, flirts(viewer)), owner: !!r.owner }))
+}
+
+export function counts(db: Db, areas: string[], now = Date.now()) {
+  const out: State['counts'] = Object.fromEntries(areas.map(a => [a, 0]))
+  for (const r of db.all(
+    `SELECT c.area, count(*) n FROM checkins c JOIN users u ON u.id = c.user_id
+     WHERE c.kind = 'here' AND c.expires_at > ? AND u.suspended = 0 GROUP BY c.area`, now))
+    if (r.area in out) out[r.area] = r.n < 3 ? '1-2' : r.n
+  return out
+}
+
+export function state(db: Db, me: Row, shared: State['counts'], admins: Set<string>): State {
+  const now = Date.now(), v = me.id as string, f = flirts(me)
+  const mine = new Set(JSON.parse(me.tags) as string[])
+  const own = db.get('SELECT * FROM checkins WHERE user_id = ? AND expires_at > ?', v, now)
+  const score = (p: Person) => (p.area === own?.area ? 100 : 0) + p.tags.filter(t => mine.has(t)).length
+  // shortcut: at most 300 people per viewer, add paging if one venue ever has more checked in.
+  const people: Person[] = db.all(
+    `SELECT ${FIELDS}, c.area, c.kind, c.expires_at,
+       EXISTS (SELECT 1 FROM pings WHERE checkin_id = c.id AND from_id = ?) AS pinged
+     ${VISIBLE} ORDER BY c.area = ? DESC, c.expires_at DESC LIMIT 300`,
+    v, v, v, now, v, v, own?.area ?? '',
+  ).map(r => ({ ...profile(r, f), area: r.area, kind: r.kind, expiresAt: r.expires_at, pinged: !!r.pinged }))
+  people.sort((a, b) => score(b) - score(a) || a.handle.localeCompare(b.handle))
+
+  const alerts: Alert[] = db.all(
+    `SELECT ${FIELDS}, a.id AS alert_id, a.group_id, g.name AS group_name, a.area, a.starts_at, x.answer
+     FROM alerts a JOIN groups g ON g.id = a.group_id JOIN users u ON u.id = a.sender_id
+     JOIN group_members m ON m.group_id = a.group_id AND m.user_id = ?
+     LEFT JOIN alert_answers x ON x.alert_id = a.id AND x.user_id = m.user_id
+     WHERE ${REACHABLE} AND a.starts_at > ? AND m.joined_at <= a.created_at
+     AND (u.id = m.user_id OR (m.muted = 0 AND ? <= ?)) ORDER BY a.created_at DESC`,
+    v, v, v, now - ALERT_SHOWN, me.quiet_until, now,
+  ).map(r => ({
+    id: r.alert_id, groupId: r.group_id, groupName: r.group_name, area: r.area, startsAt: r.starts_at,
+    mine: r.id === v, sender: profile(r, f), myAnswer: r.answer,
+    answers: r.id !== v ? [] : db.all(
+      `SELECT u.handle, x.answer FROM alert_answers x JOIN users u ON u.id = x.user_id
+       WHERE ${REACHABLE} AND x.alert_id = ? ORDER BY x.rowid`, v, v, r.alert_id,
+    ).map(a => ({ handle: a.handle, answer: a.answer })),
+  }))
+
+  return {
+    me: toMe(me, admins),
+    checkin: own ? { id: own.id, area: own.area, kind: own.kind, visibility: own.visibility, expiresAt: own.expires_at } : null,
+    counts: shared, people, alerts,
+    pings: own ? db.all(
+      `SELECT ${FIELDS} FROM pings p JOIN users u ON u.id = p.from_id WHERE ${REACHABLE} AND p.checkin_id = ? ORDER BY p.rowid`,
+      v, v, own.id).map(r => profile(r, f)) : [],
+    groups: db.all(
+      `SELECT g.id, g.name, m.muted, g.owner_id FROM groups g JOIN group_members m ON m.group_id = g.id
+       WHERE m.user_id = ? ORDER BY m.joined_at`, v,
+    ).map(r => ({ id: r.id, name: r.name, muted: !!r.muted, owner: r.owner_id === v })),
+  }
+}
+
+export const toMe = (u: Row, admins: Set<string>): Me => ({
+  ...profile(u, true), lang: u.lang, quietUntil: u.quiet_until, lastVisibility: u.last_visibility,
+  isAdmin: admins.has(u.handle.toLowerCase()), hasPassword: u.password_hash !== null,
+})

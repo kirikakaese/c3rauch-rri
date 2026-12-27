@@ -1,0 +1,315 @@
+import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { randomUUID } from 'node:crypto'
+import { ALL_TAGS, ANSWERS, DURATIONS, MAX_TAGS, VISIBILITIES } from '../shared/model.ts'
+import { authRoutes, findSession, leaveGroup } from './auth.ts'
+import { Busy, token } from './crypto.ts'
+import type { Db, Row } from './db.ts'
+import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
+import { live } from './live.ts'
+import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
+import { counts, flirts, members, profile, REACHABLE, state, visibleCheckin } from './view.ts'
+
+const MIN = 60_000
+const MAX_MEMBERS = 50
+const MAX_GROUPS = 20
+const ALERT_GAP = 5 * MIN
+
+export const CSP = [
+  "default-src 'self'", "img-src 'self' data:", 'frame-src https://40c3.c3nav.de', "object-src 'none'",
+  "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+].join('; ')
+
+export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg })) {
+  const stream = live(db, cfg)
+  const deps: Deps = { db, cfg, limit: limiter(), changed: stream.changed }
+  const { limit, changed } = deps
+  const areas = new Map(cfg.areas.map(a => [a.slug, a]))
+  const app = new Hono<Env>().basePath('/app')
+  const api = new Hono<Env>()
+
+  app.use('*', async (c, next) => {
+    await next()
+    c.header('Content-Security-Policy', CSP)
+    c.header('X-Content-Type-Options', 'nosniff')
+    c.header('Referrer-Policy', 'same-origin')
+    c.header('Permissions-Policy', 'geolocation=(), camera=(), microphone=()')
+    c.header('Strict-Transport-Security', 'max-age=31536000')
+  })
+  api.use('*', bodyLimit({ maxSize: 16 * 1024 }), async (c, next) => {
+    if (c.req.method !== 'GET' && c.req.header('origin') !== cfg.origin) throw new Fail(403, 'bad_origin')
+    c.header('Cache-Control', 'no-store')
+    await next()
+  })
+  app.onError((e, c) => {
+    if (e instanceof Fail) return c.json({ error: e.message }, e.status)
+    if (e instanceof Busy) return c.json({ error: 'slow_down' }, 503)
+    console.error(e)
+    return c.json({ error: 'server' }, 500)
+  })
+
+  const requireUser = async (c: Ctx, next: () => Promise<void>) => {
+    const s = findSession(db, c)
+    if (!s) throw new Fail(401, 'signed_out')
+    c.set('user', s.user)
+    c.set('session', s.session)
+    if (c.req.method !== 'GET') limit('write:' + s.user.id, 120, 1)
+    await next()
+  }
+
+  api.get('/config', c => c.json({ vapid: cfg.vapid.publicKey }))
+  api.route('/', authRoutes(deps, requireUser))
+  api.use('*', requireUser)
+
+  const area = (v: unknown) => {
+    const a = typeof v === 'string' ? areas.get(v) : undefined
+    if (!a) throw new Fail(400, 'bad_area')
+    return a
+  }
+  const notify = (ids: string[], message: (u: Row) => Message) => { void push(ids, message).catch(e => console.error('push', e)) }
+  const reachable = (viewer: string, id: string) => db.get(`SELECT 1 FROM users u WHERE ${REACHABLE} AND u.id = ?`, viewer, viewer, id)
+  const ok = (c: Ctx) => { changed(); return c.json({ ok: true }) }
+
+  api.get('/state', c => c.json({ now: Date.now(), state: state(db, c.get('user'), counts(db, [...areas.keys()]), cfg.admins) }))
+  api.get('/stream', stream.handle)
+
+  api.put('/me', async c => {
+    const b = await body(c)
+    if (!Array.isArray(b.tags) || b.tags.length > MAX_TAGS) throw new Fail(400, 'too_many_tags')
+    const tags = [...new Set(b.tags.map(t => oneOf(t, ALL_TAGS)))]
+    const dect = text(b.dect, 6)
+    if (dect && !/^\d{2,6}$/.test(dect)) throw new Fail(400, 'bad_dect')
+    db.run('UPDATE users SET pronouns = ?, bio = ?, dect = ?, tags = ? WHERE id = ?',
+      text(b.pronouns, 30), text(b.bio, 140), dect, JSON.stringify(tags), c.get('user').id)
+    return ok(c)
+  })
+  api.put('/me/lang', async c => {
+    db.run('UPDATE users SET lang = ? WHERE id = ?', oneOf((await body(c)).lang, ['de', 'en']), c.get('user').id)
+    return ok(c)
+  })
+  api.put('/me/quiet', async c => {
+    const minutes = oneOf((await body(c)).minutes, [0, 60, 240, 600])
+    db.run('UPDATE users SET quiet_until = ? WHERE id = ?', minutes ? Date.now() + minutes * MIN : 0, c.get('user').id)
+    return ok(c)
+  })
+
+  // Check-in
+  api.post('/checkin', async c => {
+    const b = await body(c), u = c.get('user'), slug = area(b.area).slug
+    const kind = oneOf(b.kind, ['here', 'soon'])
+    const visibility = oneOf(b.visibility, VISIBILITIES)
+    const until = Date.now() + (kind === 'soon' ? 10 : oneOf(b.minutes, DURATIONS)) * MIN
+    db.tx(() => {
+      const old = db.get('SELECT * FROM checkins WHERE user_id = ?', u.id)
+      // Same place, still running: keep the id so "Coming!" replies survive arriving.
+      if (old && old.area === slug && old.expires_at > Date.now())
+        db.run('UPDATE checkins SET kind = ?, visibility = ?, expires_at = ? WHERE id = ?', kind, visibility, until, old.id)
+      else {
+        db.run('DELETE FROM checkins WHERE user_id = ?', u.id)
+        db.run('INSERT INTO checkins VALUES (?,?,?,?,?,?)', randomUUID(), u.id, slug, kind, visibility, until)
+      }
+      db.run('UPDATE users SET last_visibility = ? WHERE id = ?', visibility, u.id)
+    })
+    return ok(c)
+  })
+  api.post('/checkin/extend', c => {
+    const now = Date.now()
+    if (!db.run("UPDATE checkins SET expires_at = min(expires_at + ?, ?) WHERE user_id = ? AND kind = 'here' AND expires_at > ?",
+      20 * MIN, now + 60 * MIN, c.get('user').id, now)) throw new Fail(404, 'gone')
+    return ok(c)
+  })
+  api.delete('/checkin', c => {
+    db.run('DELETE FROM checkins WHERE user_id = ?', c.get('user').id)
+    return ok(c)
+  })
+  api.post('/ping', async c => {
+    const u = c.get('user'), to = text((await body(c)).userId, 36)
+    limit('ping:' + u.id, 30, 10)
+    const target = visibleCheckin(db, u.id, to)
+    if (!target) throw new Fail(404, 'gone')
+    if (db.run('INSERT INTO pings VALUES (?,?) ON CONFLICT DO NOTHING', target.id, u.id))
+      notify([to], r => ({
+        title: r.lang === 'en' ? `${u.handle} is coming` : `${u.handle} kommt`,
+        body: r.lang === 'en' ? 'Stay where you are.' : 'Bleib, wo du bist.', url: '/app/', tag: 'ping-' + target.id,
+      }))
+    return ok(c)
+  })
+
+  // Groups
+  const group = (c: Ctx, ownerOnly = false) => {
+    const g = db.get('SELECT g.* FROM groups g JOIN group_members m ON m.group_id = g.id WHERE g.id = ? AND m.user_id = ?',
+      c.req.param('id')!, c.get('user').id)
+    if (!g) throw new Fail(404, 'gone')
+    if (ownerOnly && g.owner_id !== c.get('user').id) throw new Fail(403, 'owner_only')
+    return g
+  }
+  const roomForGroup = (id: string) => {
+    if (db.get('SELECT count(*) n FROM group_members WHERE user_id = ?', id)!.n >= MAX_GROUPS) throw new Fail(409, 'too_many_groups')
+  }
+  api.post('/groups', async c => {
+    const name = text((await body(c)).name, 40, 1), u = c.get('user'), id = randomUUID()
+    limit('group:' + u.id, 20, 60)
+    roomForGroup(u.id)
+    db.tx(() => {
+      db.run('INSERT INTO groups VALUES (?,?,?)', id, name, u.id)
+      db.run('INSERT INTO group_members VALUES (?,?,0,?)', id, u.id, Date.now())
+    })
+    changed()
+    return c.json({ id })
+  })
+  api.get('/groups/:id', c => {
+    const g = group(c), owner = g.owner_id === c.get('user').id
+    const invite = owner && db.get('SELECT token, expires_at AS expiresAt FROM invites WHERE group_id = ? AND expires_at > ?', g.id, Date.now())
+    return c.json({ id: g.id, name: g.name, owner, members: members(db, c.get('user'), g.id), invite: invite || null })
+  })
+  api.put('/groups/:id', async c => {
+    db.run('UPDATE groups SET name = ? WHERE id = ?', text((await body(c)).name, 40, 1), group(c, true).id)
+    return ok(c)
+  })
+  api.delete('/groups/:id', c => {
+    db.run('DELETE FROM groups WHERE id = ?', group(c, true).id)
+    return ok(c)
+  })
+  api.put('/groups/:id/mute', async c => {
+    const muted = oneOf((await body(c)).muted, [true, false])
+    db.run('UPDATE group_members SET muted = ? WHERE group_id = ? AND user_id = ?', muted ? 1 : 0, group(c).id, c.get('user').id)
+    return ok(c)
+  })
+  api.put('/groups/:id/owner', async c => {
+    const g = group(c, true), to = text((await body(c)).userId, 36)
+    if (!db.get('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?', g.id, to)) throw new Fail(404, 'gone')
+    db.run('UPDATE groups SET owner_id = ? WHERE id = ?', to, g.id)
+    return ok(c)
+  })
+  api.delete('/groups/:id/members/:user', c => {
+    const target = c.req.param('user'), self = target === c.get('user').id, g = group(c, !self)
+    db.tx(() => leaveGroup(db, g.id, target))
+    return ok(c)
+  })
+  api.post('/groups/:id/invite', c => {
+    const g = group(c, true), t = token(16), until = Date.now() + 24 * 60 * MIN
+    limit('invite:' + c.get('user').id, 30, 60)
+    db.run('INSERT INTO invites VALUES (?,?,?) ON CONFLICT (group_id) DO UPDATE SET token = excluded.token, expires_at = excluded.expires_at', g.id, t, until)
+    return c.json({ token: t, expiresAt: until })
+  })
+  api.delete('/groups/:id/invite', c => {
+    db.run('DELETE FROM invites WHERE group_id = ?', group(c, true).id)
+    return ok(c)
+  })
+  // A block between the visitor and the owner looks exactly like an expired link.
+  const invited = (c: Ctx) => {
+    const u = c.get('user')
+    limit('join:' + u.id, 30, 10)
+    const g = db.get('SELECT g.* FROM invites i JOIN groups g ON g.id = i.group_id WHERE i.token = ? AND i.expires_at > ?', c.req.param('token')!, Date.now())
+    if (!g || (g.owner_id !== u.id && !reachable(u.id, g.owner_id))) throw new Fail(404, 'invite_gone')
+    return g
+  }
+  api.get('/invites/:token', c => c.json({ name: invited(c).name }))
+  api.post('/invites/:token', c => {
+    const g = invited(c), u = c.get('user')
+    if (!db.get('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?', g.id, u.id)) {
+      roomForGroup(u.id)
+      if (db.get('SELECT count(*) n FROM group_members WHERE group_id = ?', g.id)!.n >= MAX_MEMBERS) throw new Fail(409, 'group_full')
+      db.run('INSERT INTO group_members VALUES (?,?,0,?)', g.id, u.id, Date.now())
+    }
+    changed()
+    return c.json({ id: g.id })
+  })
+
+  // Alerts
+  api.post('/groups/:id/alert', async c => {
+    const b = await body(c), g = group(c), u = c.get('user'), a = area(b.area), now = Date.now()
+    const inFive = oneOf(b.when, ['now', 'in5']) === 'in5'
+    if (!db.run(`INSERT INTO alerts SELECT ?,?,?,?,?,? WHERE NOT EXISTS (
+      SELECT 1 FROM alerts WHERE group_id = ? AND sender_id = ? AND created_at > ?)`,
+      randomUUID(), g.id, u.id, a.slug, now + (inFive ? 5 * MIN : 0), now, g.id, u.id, now - ALERT_GAP)) throw new Fail(429, 'alert_too_soon')
+    const to = db.all(`SELECT u.id FROM group_members m JOIN users u ON u.id = m.user_id
+      WHERE ${REACHABLE} AND m.group_id = ? AND m.muted = 0 AND u.id <> ?`, u.id, u.id, g.id, u.id).map(r => r.id)
+    notify(to, r => {
+      const en = r.lang === 'en'
+      return {
+        title: en ? `${u.handle} is going for a smoke` : `${u.handle} geht eine rauchen`,
+        body: `${g.name}: ${en ? a.name_en : a.name_de}, ${inFive ? (en ? 'in 5 minutes' : 'in 5 Minuten') : en ? 'now' : 'jetzt'}`,
+        url: '/app/alert', tag: 'alert-' + g.id + u.id,
+      }
+    })
+    return ok(c)
+  })
+  api.put('/alerts/:id/answer', async c => {
+    const answer = oneOf((await body(c)).answer, ANSWERS), u = c.get('user')
+    const alert = db.get(`SELECT a.id FROM alerts a JOIN group_members m ON m.group_id = a.group_id JOIN users u ON u.id = a.sender_id
+      WHERE ${REACHABLE} AND a.id = ? AND m.user_id = ? AND a.sender_id <> ? AND m.joined_at <= a.created_at`, u.id, u.id, c.req.param('id'), u.id, u.id)
+    if (!alert) throw new Fail(404, 'gone')
+    db.run('INSERT INTO alert_answers VALUES (?,?,?) ON CONFLICT DO UPDATE SET answer = excluded.answer', alert.id, u.id, answer)
+    return ok(c)
+  })
+
+  api.post('/push', async c => {
+    const b = await body(c), k = b.keys as any, endpoint = typeof b.endpoint === 'string' ? b.endpoint : ''
+    if (endpoint.length > 1000 || !allowedEndpoint(endpoint) || !/^[\w-]{80,100}=*$/.test(k?.p256dh) || !/^[\w-]{16,40}=*$/.test(k?.auth))
+      throw new Fail(400, 'bad_request')
+    db.tx(() => {
+      // One subscription per session, and a browser that changes accounts takes its endpoint along.
+      db.run('DELETE FROM push_subscriptions WHERE session_id = ? OR endpoint = ?', c.get('session').id, endpoint)
+      db.run('INSERT INTO push_subscriptions VALUES (?,?,?,?)', endpoint, c.get('session').id, k.p256dh, k.auth)
+    })
+    return c.json({ ok: true })
+  })
+  api.delete('/push', c => {
+    db.run('DELETE FROM push_subscriptions WHERE session_id = ?', c.get('session').id)
+    return c.json({ ok: true })
+  })
+
+  // Safety. Unknown ids get the same answer, so these do not reveal who exists.
+  api.get('/blocks', c => c.json(db.all(
+    'SELECT u.id, u.handle FROM blocks b JOIN users u ON u.id = b.blocked WHERE b.blocker = ? ORDER BY u.handle', c.get('user').id)))
+  api.post('/blocks', async c => {
+    const id = text((await body(c)).userId, 36), me = c.get('user').id
+    if (id !== me && db.get('SELECT 1 FROM users WHERE id = ?', id)) db.tx(() => {
+      db.run('INSERT INTO blocks VALUES (?,?) ON CONFLICT DO NOTHING', me, id)
+      // They vanish from the owner's member list, so the owner could no longer remove them by hand.
+      for (const g of db.all('SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id WHERE g.owner_id = ? AND m.user_id = ?', me, id))
+        leaveGroup(db, g.id, id)
+      db.run('DELETE FROM pings WHERE (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?)) OR (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?))', me, id, id, me)
+    })
+    return ok(c)
+  })
+  api.delete('/blocks/:id', c => {
+    db.run('DELETE FROM blocks WHERE blocker = ? AND blocked = ?', c.get('user').id, c.req.param('id'))
+    return ok(c)
+  })
+  api.post('/reports', async c => {
+    const b = await body(c), reason = text(b.reason, 500, 3), me = c.get('user').id
+    limit('report:' + me, 10, 60)
+    const u = db.get('SELECT id, handle FROM users WHERE id = ?', text(b.userId, 36))
+    if (u) db.run('INSERT INTO reports VALUES (?,?,?,?,?,?)', randomUUID(), u.id, u.handle, me, reason, Date.now())
+    return c.json({ ok: true })
+  })
+
+  api.use('/admin/*', async (c, next) => {
+    if (!cfg.admins.has(c.get('user').handle.toLowerCase())) throw new Fail(404, 'gone')
+    await next()
+  })
+  api.get('/admin/reports', c => c.json({
+    reports: db.all(`SELECT r.id, r.user_id AS userId, r.handle, r.reason, r.created_at AS createdAt, u.bio, u.pronouns, u.suspended, x.handle AS reporter
+      FROM reports r LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users x ON x.id = r.reporter_id ORDER BY r.created_at DESC LIMIT 200`),
+    suspended: db.all('SELECT id, handle FROM users WHERE suspended = 1 ORDER BY handle'),
+  }))
+  api.delete('/admin/reports/:id', c => {
+    db.run('DELETE FROM reports WHERE id = ?', c.req.param('id'))
+    return c.json({ ok: true })
+  })
+  api.put('/admin/users/:id', async c => {
+    const suspended = oneOf((await body(c)).suspended, [true, false]), id = c.req.param('id')
+    if (id === c.get('user').id) throw new Fail(400, 'bad_request')
+    db.tx(() => {
+      db.run('UPDATE users SET suspended = ? WHERE id = ?', suspended ? 1 : 0, id)
+      if (suspended) for (const t of ['sessions', 'checkins']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, id)
+    })
+    return ok(c)
+  })
+  api.all('*', () => { throw new Fail(404, 'gone') })
+
+  app.route('/api', api)
+  return { app, stream }
+}

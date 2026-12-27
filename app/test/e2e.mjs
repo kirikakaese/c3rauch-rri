@@ -1,0 +1,194 @@
+// Two phones, real browser, virtual passkeys. Set SHOTS=<folder> to keep screenshots.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+import { totp, totpStep } from '../server/crypto.ts'
+
+const { chromium } = createRequire(import.meta.url)('playwright')
+const PORT = 8799, ORIGIN = `http://localhost:${PORT}`, data = mkdtempSync(join(tmpdir(), 'kippr-'))
+const server = spawn(process.execPath, [join(import.meta.dirname, '../server/index.ts')],
+  { env: { ...process.env, NODE_ENV: 'test', PORT, KIPPR_ORIGIN: ORIGIN, KIPPR_DATA: data, KIPPR_ADMINS: 'boss' }, stdio: ['ignore', 'pipe', 'inherit'] })
+await new Promise((ok, fail) => { server.stdout.once('data', ok); server.once('exit', () => fail(new Error('server exited'))) })
+const browser = await chromium.launch()
+const problems = []
+
+async function phone(lang) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, locale: lang })
+  const page = await ctx.newPage()
+  page.setDefaultTimeout(8000)
+  page.on('pageerror', e => problems.push(String(e)))
+  page.on('console', m => { if (m.type() === 'error' && !/401|404|429|ERR_INTERNET/.test(m.text())) problems.push(m.text()) })
+  page.on('dialog', d => d.accept())
+  const cdp = await ctx.newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true } })
+  const tap = name => page.getByRole('button', { name, exact: true }).click()
+  const nav = name => page.getByRole('navigation').getByRole('link', { name: new RegExp('^' + name) }).click()
+  const shot = async name => {
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    assert.ok(overflow <= 0, `${name} scrolls sideways by ${overflow}px`)
+    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, name + '.png') })
+  }
+  const signUp = async (handle, button, done) => {
+    await page.getByLabel(/Nickname/).fill(handle)
+    await page.getByRole('checkbox').check()
+    await tap(button)
+    await page.locator('.codes li').nth(9).waitFor()
+    await shot('codes-' + handle)
+    await tap(done)
+    await page.getByRole('navigation').waitFor()
+  }
+  return { ctx, page, tap, nav, shot, signUp }
+}
+
+try {
+  const a = await phone('de'), b = await phone('en')
+  await a.page.goto(ORIGIN + '/app/')
+  await a.page.getByRole('link', { name: 'Konto erstellen' }).waitFor()
+  await a.shot('welcome')
+  await a.page.getByRole('link', { name: 'Konto erstellen' }).click()
+  await a.shot('signup')
+  await a.signUp('kippe', 'Konto erstellen', 'Ich habe sie gespeichert')
+
+  await a.nav('Ich')
+  await a.page.getByRole('link', { name: 'Profil bearbeiten' }).click()
+  await a.page.getByLabel('Pronomen').fill('they/them')
+  await a.page.getByLabel('Über dich').fill('Suche mein Feuerzeug seit dem 32C3.')
+  for (const tag of ['nur kurz (34 Min.)', 'brauch Feuer', 'über Talk aufregen']) await a.page.getByLabel(tag, { exact: true }).check()
+  await a.shot('profile')
+  await a.tap('Speichern')
+  await a.page.getByText('Gespeichert.').waitFor()
+
+  await a.nav('Gruppen')
+  await a.page.getByLabel('Name der Gruppe').fill('Küfa-Crew')
+  await a.tap('Gruppe erstellen')
+  await a.tap('Einladungslink erstellen')
+  const link = await a.page.locator('p.break').textContent()
+  await a.shot('group')
+
+  // B opens the invite signed out, signs up on the spot and lands in the invitation.
+  await b.page.goto(link)
+  await b.tap('Create account')
+  await b.signUp('ash_ley', 'Create account', 'I have saved them')
+  await b.tap('Join')
+  await b.page.getByText('kippe').waitFor()
+
+  await a.nav('Alarm')
+  await a.shot('alert')
+  await a.tap('Ich geh eine rauchen')
+  await b.nav('Now')
+  await b.page.getByText('kippe is going for a smoke').waitFor()
+  await b.shot('alert-received')
+  await b.tap('Coming')
+  await a.page.locator('.answers').getByText('ash_ley').waitFor()
+  await a.shot('alert-answers')
+  await a.tap('Ich geh eine rauchen')
+  await a.page.getByText('Höchstens ein Alarm alle 5 Minuten').waitFor()
+
+  await a.nav('Jetzt')
+  await a.tap('Einchecken')
+  await a.shot('checkin')
+  await a.page.getByRole('dialog').getByRole('button', { name: 'Einchecken' }).click()
+  await a.page.getByText('Du bist draußen').waitFor()
+  // B arrives by QR code.
+  await b.page.goto(ORIGIN + '/app/a/smoking-8')
+  await b.page.getByText('Standing here?').waitFor()
+  await b.shot('qr')
+  await b.tap('Check in')
+  await b.page.getByText('You are outside').waitFor()
+  await b.page.locator('.card', { hasText: 'kippe' }).click()
+  await b.shot('person')
+  await b.tap('Coming!')
+  await b.page.getByRole('button', { name: 'Announced' }).waitFor()
+  await b.tap('Close')
+  await a.page.getByText('ash_ley kommt zu dir').waitFor()
+  await a.page.locator('.card', { hasText: 'ash_ley' }).waitFor()
+  await a.shot('now')
+  await a.nav('Bereiche')
+  await a.shot('areas')
+
+  // Offline: a tap is not lost.
+  await b.ctx.setOffline(true)
+  await b.tap('20 more minutes')
+  await b.page.getByText('Not sent, no connection.').waitFor()
+  await b.ctx.setOffline(false)
+  await b.tap('Send again')
+  await b.page.getByText(/(39|40) min left/).first().waitFor()
+
+  const db = new DatabaseSync(join(data, 'kippr.db'))
+  db.exec('PRAGMA busy_timeout=5000')
+  db.prepare('UPDATE checkins SET expires_at = ?').run(Date.now())
+  db.close()
+  await a.nav('Jetzt')
+  await a.page.locator('.card').waitFor({ state: 'detached', timeout: 15_000 })
+  await a.page.getByRole('button', { name: 'Einchecken' }).waitFor()
+  await b.page.getByRole('button', { name: 'Check in' }).waitFor({ timeout: 15_000 })
+
+  // Sign out, then back in with the passkey.
+  await a.nav('Ich')
+  await a.shot('me')
+  await a.page.getByRole('link', { name: 'Anmeldung und Sicherheit' }).click()
+  await a.page.getByText('dieses Gerät').waitFor()
+  await a.shot('security')
+  await a.tap('Abmelden')
+  await a.page.getByRole('link', { name: 'Anmelden' }).click()
+  await a.tap('Anmelden')
+  await a.page.getByText('Wer steht draußen?').waitFor()
+
+  // Password with 2FA, then back in with a recovery code.
+  const c = await phone('de')
+  await c.page.goto(ORIGIN + '/app/signup')
+  await c.page.getByLabel(/Nickname/).fill('drehtabak')
+  await c.page.getByLabel('Mit Passwort und 2FA').check()
+  await c.page.getByLabel(/^Passwort/).fill('hunter2hunter2')
+  await c.page.getByRole('checkbox').check()
+  await c.tap('Weiter')
+  const bits = [...await c.page.locator('code').textContent()].map(x => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(x).toString(2).padStart(5, '0')).join('')
+  await c.shot('totp')
+  await c.page.getByRole('textbox').fill(totp(Buffer.from(bits.match(/.{8}/g).map(x => parseInt(x, 2))), totpStep()))
+  await c.tap('Bestätigen')
+  const code = await c.page.locator('.codes li').first().textContent()
+  await c.tap('Ich habe sie gespeichert')
+  await c.nav('Ich')
+  await c.page.getByRole('link', { name: 'Anmeldung und Sicherheit' }).click()
+  await c.tap('Abmelden')
+  await c.page.getByRole('link', { name: 'Anmelden' }).click()
+  await c.page.getByLabel('Mit Passwort und 2FA').check()
+  await c.page.getByLabel('Nickname').fill('drehtabak')
+  await c.page.getByLabel('Passwort', { exact: true }).fill('hunter2hunter2')
+  await c.page.getByLabel(/Wiederherstellungscode$/).fill(code)
+  await c.tap('Anmelden')
+  await c.page.getByText('Wer steht draußen?').waitFor()
+
+  // Report from B's group view reaches moderation. The handle is reserved, so rename C to become the admin.
+  await b.nav('Groups')
+  await b.page.getByRole('link', { name: 'Küfa-Crew' }).click()
+  await b.page.locator('.person', { hasText: 'kippe' }).click()
+  await b.tap('Report')
+  await b.page.getByLabel('What happened?').fill('Took my lighter')
+  await b.tap('Send report')
+  await b.page.getByText('your report has arrived').waitFor()
+  const admin = new DatabaseSync(join(data, 'kippr.db'))
+  admin.prepare("UPDATE users SET handle = 'boss' WHERE handle = 'drehtabak'").run()
+  admin.close()
+  await c.page.goto(ORIGIN + '/app/admin')
+  await c.page.getByText('Took my lighter').waitFor()
+  await c.shot('admin')
+  await c.tap('Sperren')
+  await c.tap('Entsperren')
+  await a.page.getByText('Konto erstellen').first().waitFor({ timeout: 15_000 }) // the live stream signs a suspended person out
+  assert.deepEqual(problems, [])
+  console.log('two-phone run passed')
+} catch (e) {
+  console.error('browser problems:', problems)
+  throw e
+} finally {
+  await browser.close()
+  server.kill()
+  rmSync(data, { recursive: true, force: true })
+}

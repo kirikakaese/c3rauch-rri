@@ -1,0 +1,41 @@
+export const APP_NAME = 'Kippr'
+
+export const TAGS = {
+  commitment: ['one_drag', 'one_cig', 'nur_kurz', 'whole_pack', 'long_term', 'quitting'],
+  smoking: ['filter', 'rolling', 'vape', 'pipe', 'shisha', 'non_smoker'],
+  supplies: ['has_lighter', 'needs_lighter', 'can_share', 'needs_one', 'pocket_ashtray'],
+  mood: ['small_talk', 'deep_tech', 'silence', 'rant', 'fresh_air'],
+  social: ['first_congress', 'alone', 'german', 'english', 'flirt'],
+} as const
+export const ALL_TAGS: readonly string[] = Object.values(TAGS).flat()
+export const MAX_TAGS = 8
+
+export const VISIBILITIES = ['all', 'groups', 'count'] as const
+export type Visibility = (typeof VISIBILITIES)[number]
+export const DURATIONS = [10, 20, 40] as const
+export const ANSWERS = ['coming', 'later', 'no'] as const
+export type Answer = (typeof ANSWERS)[number]
+
+export type Area = {
+  slug: string; name_de: string; name_en: string; where_de: string; where_en: string
+  level: number; c3nav_id: number; c3nav_url: string; x: number; y: number; source: string
+}
+export type Profile = {
+  id: string; handle: string; pronouns: string; bio: string; dect: string; tags: string[]
+}
+export type Me = Profile & {
+  lang: string; quietUntil: number; lastVisibility: Visibility; isAdmin: boolean; hasPassword: boolean
+}
+export type Checkin = { id: string; area: string; kind: 'here' | 'soon'; visibility: Visibility; expiresAt: number }
+export type Person = Profile & { area: string; kind: 'here' | 'soon'; expiresAt: number; pinged: boolean }
+export type Alert = {
+  id: string; groupId: string; groupName: string; area: string; startsAt: number; mine: boolean
+  sender: Profile; myAnswer: Answer | null; answers: { handle: string; answer: Answer }[]
+}
+export type State = {
+  me: Me; checkin: Checkin | null
+  /** 0, "1-2" for small counts so nobody is exposed, or the exact number. */
+  counts: Record<string, number | '1-2'>
+  people: Person[]; pings: Profile[]; alerts: Alert[]
+  groups: { id: string; name: string; muted: boolean; owner: boolean }[]
+}
