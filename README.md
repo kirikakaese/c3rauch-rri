@@ -22,7 +22,7 @@ cp ../deploy/Caddyfile /etc/caddy/Caddyfile && cp ../deploy/kippr* /etc/systemd/
 systemctl daemon-reload && systemctl enable --now kippr kippr-backup.timer && systemctl reload caddy
 ```
 
-Then enter your name, address, email and hosting company. Both files stay on the server and are ignored by git, because the repository is public. Without them the Impressum and Datenschutz pages show an error.
+Then enter the postal address and the hosting company. Name and email are already there. The copies stay on the server and are ignored by git: never commit an address, because the repository is public. Without them the Impressum and Datenschutz pages show an error.
 
 ```bash
 cp -r /opt/c3rauch-rri/deploy/angaben.example /opt/c3rauch-rri/site/angaben
