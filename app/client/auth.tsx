@@ -3,7 +3,8 @@ import { useEffect, useState } from 'preact/hooks'
 import { api, ApiError, begin, go, passkey, signedOut, useLive, useUi } from './app.ts'
 import { date, lang, t } from './i18n.ts'
 import * as push from './push.ts'
-import { Choice, Cigarette, Dialog, Field, Link, Qr } from './ui.tsx'
+import { Icon } from './icons.tsx'
+import { Choice, Dialog, Field, Lighter, Link, Qr } from './ui.tsx'
 
 const register = async (options: any) => {
   try { return await startRegistration({ optionsJSON: options }) } catch { throw new ApiError('passkey_cancelled') }
@@ -12,7 +13,7 @@ const METHODS = () => [{ value: 'passkey', label: t('with_passkey') }, { value: 
 
 export function Codes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   const { run } = useUi()
-  return <section class="warning"><h1>{t('codes_title')}</h1><p>{t('codes_text')}</p>
+  return <section><h1>{t('codes_title')}</h1><p>{t('codes_text')}</p>
     <ul class="codes">{codes.map(c => <li>{c}</li>)}</ul>
     <div class="two"><button onClick={() => run(() => navigator.clipboard.writeText(codes.join('\n')), t('copied'))}>{t('codes_copy')}</button>
       <button class="primary" onClick={onDone}>{t('codes_done')}</button></div></section>
@@ -23,16 +24,17 @@ function TotpSetup({ s, onCode }: { s: Secret; onCode: (code: string) => void })
   const [code, setCode] = useState('')
   return <form onSubmit={e => { e.preventDefault(); onCode(code) }}>
     <h2>{t('scan')}</h2><Qr text={s.uri} label={t('scan')} />
-    <p><a href={s.uri}>{t('open_authenticator')}</a></p><p>{t('secret_manual')} <code class="break">{s.secret}</code></p>
+    <p><a href={s.uri}>{t('open_authenticator')}</a></p><p>{t('secret_manual')} <code>{s.secret}</code></p>
     <CodeInput value={code} onInput={setCode} /><button class="primary">{t('confirm_code')}</button>
   </form>
 }
 const CodeInput = ({ value, onInput }: { value: string; onInput: (v: string) => void }) => <Field label={t('totp_code')}>
   <input name="code" required inputMode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={value} onInput={e => onInput(e.currentTarget.value)} /></Field>
 
-export function Welcome() {
-  return <div class="warning"><h1>{t('welcome')}</h1><p>{t('welcome_text')}</p><Cigarette left={0.7} />
-    <div class="two"><Link class="button primary" to="/signup">{t('sign_up')}</Link><Link class="button" to="/signin">{t('sign_in')}</Link></div></div>
+/** With `onUp` the form opens in place, so a scanned QR code or invite keeps its address. */
+export function Welcome({ onUp, onIn }: { onUp?: () => void; onIn?: () => void }) {
+  return <div class="welcome"><h1>{t('welcome')}</h1><p>{t('welcome_text')}</p><Lighter handle="kippe" fuel={.9} lit />
+    <div class="stack"><button class="primary" onClick={onUp ?? (() => go('/signup'))}>{t('sign_up')}</button><button onClick={onIn ?? (() => go('/signin'))}>{t('sign_in')}</button></div></div>
 }
 
 export function SignUp({ onCodes }: { onCodes: (c: string[]) => void }) {
@@ -49,13 +51,13 @@ export function SignUp({ onCodes }: { onCodes: (c: string[]) => void }) {
       onCodes((await api('POST', '/signup/passkey/verify', { flow, response: await register(options), lang })).codes)
     })
   }}>
-    <h1>{t('sign_up')}</h1>
+    <header class="mint"><Lighter handle={handle} fuel={1} lit={handle.length > 1} /><div><h1>{t('sign_up')}</h1><p class="hint">{t('your_lighter')}</p></div></header>
     <Field label={t('handle')} hint={t('handle_hint')}><input name="username" required minLength={2} maxLength={24} autocomplete="username" autocapitalize="none" spellcheck={false} value={handle} onInput={e => setHandle(e.currentTarget.value.trim())} /></Field>
-    <Choice legend={t('sign_in')} value={method} onChange={setMethod} options={METHODS()} />
+    <Choice legend={t('method')} value={method} onChange={setMethod} options={METHODS()} />
     {method === 'password' && <Field label={t('password')} hint={t('password_hint')}><input name="password" type="password" required minLength={12} maxLength={256} autocomplete="new-password" value={password} onInput={e => setPassword(e.currentTarget.value)} /></Field>}
     <label class="check"><input type="checkbox" required checked={adult} onChange={e => setAdult(e.currentTarget.checked)} /><span>{t('adult')}</span></label>
     <button class="primary" disabled={busy}>{t(method === 'password' ? 'next' : 'sign_up')}</button>
-    <p><Link to="/signin">{t('sign_in')}</Link></p>
+    <Link class="button plain" to="/signin">{t('sign_in')}</Link>
   </form>
 }
 
@@ -76,20 +78,20 @@ export function SignIn() {
     setBusy(false)
   }}>
     <h1>{t('sign_in')}</h1>
-    <Choice legend={t('sign_in')} value={method} onChange={setMethod} options={[...METHODS(), { value: 'recovery', label: t('passkey_lost') }]} />
+    <Choice chips legend={t('method')} value={method} onChange={setMethod} options={[...METHODS(), { value: 'recovery', label: t('passkey_lost') }]} />
     {method !== 'passkey' && <Field label={t('handle')}><input name="username" required maxLength={24} autocomplete="username" autocapitalize="none" spellcheck={false} value={handle} onInput={e => setHandle(e.currentTarget.value.trim())} /></Field>}
     {method === 'password' && <Field label={t('password')}><input name="password" type="password" required maxLength={256} autocomplete="current-password" value={password} onInput={e => setPassword(e.currentTarget.value)} /></Field>}
     {method !== 'passkey' && <Field label={t(method === 'password' ? 'code_any' : 'recovery_code')} hint={method === 'recovery' ? `${t('password_account_hint')} ${t('recovery_hint')}` : undefined}>
       <input name="code" required maxLength={40} autocomplete="one-time-code" autocapitalize="none" value={code} onInput={e => setCode(e.currentTarget.value)} /></Field>}
     <button class="primary" disabled={busy}>{t('sign_in')}</button>
-    <p><Link to="/signup">{t('sign_up')}</Link></p>
+    <Link class="button plain" to="/signup">{t('sign_up')}</Link>
   </form>
 }
 
 export function Reauth({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
   const { run } = useUi(), hasPassword = useLive().state!.me.hasPassword, [code, setCode] = useState('')
   return <Dialog title={t('reauth')} onClose={onClose}>
-    <button class="primary" onClick={() => run(async () => {
+    <button class="primary wide" onClick={() => run(async () => {
       const { flow, options } = await api('POST', '/account/reauth/options', {})
       await api('POST', '/account/reauth/passkey', { flow, response: await passkey(options) })
       onDone()
@@ -111,19 +113,19 @@ export function Security() {
   if (!info) return <p>{t('loading')}</p>
   const forgetPush = async () => { if (push.enabled()) await push.disable().catch(() => {}); localStorage.removeItem('push') }
   return <>
-    <Link class="back" to="/me">{t('back')}</Link><h1>{t('security')}</h1>
-    <section><h2>{t('passkeys')}</h2><ul class="list">{info.passkeys.map(p => <li><span>{t('passkey_added', { date: date(p.createdAt) })}</span><button onClick={() => act(() => api('DELETE', '/account/passkeys/' + p.id))}>{t('remove')}</button></li>)}</ul>
+    <header class="top"><Link class="round" to="/me" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('security')}</h1></header>
+    <section class="card"><h2>{t('passkeys')}</h2><ul class="list">{info.passkeys.map(p => <li><span>{t('passkey_added', { date: date(p.createdAt) })}</span><button onClick={() => act(() => api('DELETE', '/account/passkeys/' + p.id))}>{t('remove')}</button></li>)}</ul>
       <button onClick={() => act(async () => {
         const { flow, options } = await api('POST', '/account/passkeys/options', {})
         await api('POST', '/account/passkeys', { flow, response: await register(options) })
       }, t('saved'))}>{t('passkey_add')}</button></section>
-    {me.hasPassword && <section><h2>{t('password_change')}</h2><form class="inline" onSubmit={e => { e.preventDefault(); void act(async () => { await api('POST', '/account/password', { password }); setPassword('') }, t('saved')) }}>
+    {me.hasPassword && <section class="card"><h2>{t('password_change')}</h2><form class="inline" onSubmit={e => { e.preventDefault(); void act(async () => { await api('POST', '/account/password', { password }); setPassword('') }, t('saved')) }}>
       <Field label={t('new_password')} hint={t('password_hint')}><input type="password" required minLength={12} maxLength={256} autocomplete="new-password" value={password} onInput={e => setPassword(e.currentTarget.value)} /></Field><button>{t('save')}</button></form>
       <button onClick={() => run(async () => setSecret(await api('POST', '/account/totp', {})))}>{t('totp_change')}</button></section>}
-    <section><h2>{t('codes_left', { n: info.codesLeft })}</h2><button onClick={() => act(async () => setCodes((await api('POST', '/account/recovery', {})).codes))}>{t('codes_new')}</button></section>
-    <section><h2>{t('sessions')}</h2><ul class="list">{info.sessions.map(s => <li><div><b>{s.label}</b><p class="muted">{s.current ? t('this_device') : t('since', { date: date(s.createdAt) })}</p></div>
+    <section class="card"><h2>{t('codes_left', { n: info.codesLeft })}</h2><button onClick={() => act(async () => setCodes((await api('POST', '/account/recovery', {})).codes))}>{t('codes_new')}</button></section>
+    <section class="card"><h2>{t('sessions')}</h2><ul class="list">{info.sessions.map(s => <li><div><b>{s.label}</b><p class="muted">{s.current ? t('this_device') : t('since', { date: date(s.createdAt) })}</p></div>
       {!s.current && <button onClick={() => act(() => api('DELETE', '/account/sessions/' + s.id))}>{t('sign_out_device')}</button>}</li>)}</ul></section>
-    <div class="row"><button onClick={() => run(async () => { await forgetPush(); await api('POST', '/signout', {}); signedOut(); go('/') })}>{t('sign_out')}</button>
+    <div class="two"><button onClick={() => run(async () => { await forgetPush(); await api('POST', '/signout', {}); signedOut(); go('/') })}>{t('sign_out')}</button>
       <button class="danger" onClick={() => confirm(t('delete_confirm')) && run(async () => { await api('DELETE', '/account/me'); localStorage.removeItem('push'); signedOut(); go('/') })}>{t('delete_account')}</button></div>
   </>
 }

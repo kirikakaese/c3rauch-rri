@@ -91,9 +91,7 @@ The seven areas in `areas.json` were read from the live map on 27 December 2026 
 
 Write `npm run areas` to refresh `areas.json` from that group. Show the difference before writing, and never write an empty list. Run it before each deployment.
 
-Each area shows its position in words, a link to `c3nav_url` for routing, and the c3nav map. Normal c3nav pages forbid framing. Use an iframe of `https://40c3.c3nav.de/embed/l/smoking/` for all areas or `/embed/l/a:<c3nav_id>/` for one; these pages carry no framing ban, but confirm on a real phone. Load the iframe only after a tap, because it sends the visitor's IP address to c3nav. Allow only that host in `frame-src`.
-
-If the map cannot load, the area list must still work fully.
+Each area shows its position in words, a link to `c3nav_url` for routing, and its place on the app's own map. That map is an SVG of the hall outlines in `halls.json`, written by the same script, so opening it sends nothing to c3nav. Tapping the map is only a shortcut: the area list must work fully without it.
 
 ## Stack
 
@@ -120,14 +118,14 @@ Caddy serves `site/` at `/` and proxies `/app/*` to the process.
 - TOTP: one step of drift, each time step accepted once per account. Encrypt secrets at rest with a key from the environment.
 - Rate limits on sign-in, sign-up, recovery, invites, "Coming!" and alerts, per account and more loosely per IP: the whole venue may share a few addresses.
 - Same sign-in error for unknown user, wrong password and wrong code, with equal work done.
-- Validate every request body on the server. Check `Origin` on state changes. Strict CSP without inline scripts; allow c3nav only if the map needs it.
+- Validate every request body on the server. Check `Origin` on state changes. Strict CSP without inline scripts.
 - Authorise every read and every event stream message for the person receiving it. Visibility and blocks live in one shared query helper.
 - Push endpoints are attacker-controlled URLs: accept only HTTPS on the known browser push services.
-- No analytics, no third-party requests except c3nav. No IP addresses in application logs; Caddy access logs off.
+- No analytics, no third-party requests. No IP addresses in application logs; Caddy access logs off.
 
 ## Look and tone
 
-Match `site/style.css`: drab packaging brown `#4a412a`, black, white, ember `#c8370a`, and the black-bordered warning box as the signature element. Use the box for alerts and important states only. Dark theme by default, since most smoking happens at night, with contrast of at least 4.5:1. Touch targets of at least 48 px, usable with one cold thumb. Labels stay literal ("Check in", "Leave"); jokes go into empty states, headings and confirmations. Do not copy the logo or design of Grindr, luca, the RKI or any authority. Do not glamorise smoking, and link the free quit line 0800 8 31 31 31 from the Me page.
+Every person is a lighter, generated from the nickname (`app/shared/lighter.ts`). A flame means here now, the fuel level shows the time left; both are always written out as text too. Everything around the lighters stays quiet: neutral dark greys, Schibsted Grotesk, soft corners, line icons and one orange accent `#ff7a3d`. The institute's site is a light lab page that catalogues lighters as specimens. Dark theme by default, since most smoking happens at night, with contrast of at least 4.5:1. Touch targets of at least 48 px, usable with one cold thumb. Labels stay literal ("Check in", "Leave"); jokes go into empty states, headings and confirmations. Do not copy the logo or design of Grindr, luca, the RKI or any authority. Do not glamorise smoking, and link the free quit line 0800 8 31 31 31 from the Me page.
 
 Accessibility: full keyboard use, screen reader labels, live regions for alerts, reduced motion respected, colour never the only signal.
 

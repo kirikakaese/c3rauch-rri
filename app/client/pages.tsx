@@ -3,135 +3,144 @@ import type { Alert, Answer, Person, Profile } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, MAX_TAGS, TAGS } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, minutesLeft, useLive, useNow, useUi } from './app.ts'
 import { areaName, areaWhere, date, type Key, lang, setLang, t, time } from './i18n.ts'
+import { Icon } from './icons.tsx'
+import { num, VenueMap } from './map.tsx'
 import * as push from './push.ts'
-import { AreaSelect, Avatar, CheckinForm, Choice, Cigarette, Dialog, Field, Link, ProfileDialog, Qr, Tags, useStored } from './ui.tsx'
+import { AreaSelect, CheckinForm, Choice, Dialog, Field, fuelOf, Lighter, Link, placeOf, ProfileDialog, Qr, Row, Tags, useStored } from './ui.tsx'
 
 const useState$ = () => useLive().state!
+type Open = 'here' | 'soon' | null
+const CheckinDialog = ({ kind, area, onClose }: { kind: Open; area?: string; onClose: () => void }) =>
+  kind && <Dialog title={t(kind === 'here' ? 'checkin' : 'going_soon')} onClose={onClose}><CheckinForm kind={kind} area={area} onDone={onClose} /></Dialog>
 
 function MyStatus() {
-  const { checkin: c } = useState$(), { run } = useUi(), now = useNow()
-  const [open, setOpen] = useState<'here' | 'soon' | null>(null)
-  if (!c || c.expiresAt <= now) return <>
-    <div class="two"><button class="primary" onClick={() => setOpen('here')}>{t('checkin')}</button><button onClick={() => setOpen('soon')}>{t('going_soon')}</button></div>
-    {open && <Dialog title={t(open === 'here' ? 'checkin' : 'going_soon')} onClose={() => setOpen(null)}><CheckinForm kind={open} onDone={() => setOpen(null)} /></Dialog>}
-  </>
-  const n = minutesLeft(c.expiresAt, now), here = c.kind === 'here'
-  return <section class="warning">
-    <h2>{t(here ? 'checked_in' : 'soon_status')}</h2>
-    <p>{areaName(areaBySlug(c.area))}, {t('minutes_left', { n })}</p>
-    <Cigarette left={(c.expiresAt - now) / ((here ? 40 : 10) * 60_000)} />
-    <p class="small">{t('seen_by')}: {t(`vis_${c.visibility}` as Key)}</p>
-    <div class="two">
-      {here ? <button class="primary" onClick={() => run(() => api('POST', '/checkin/extend', {}))}>{t('extend')}</button>
-        : <button class="primary" onClick={() => run(() => api('POST', '/checkin', { area: c.area, kind: 'here', minutes: 20, visibility: c.visibility }))}>{t('arrived')}</button>}
-      <button onClick={() => run(() => api('DELETE', '/checkin'))}>{t(here ? 'leave' : 'cancel_soon')}</button>
+  const { checkin: c, me } = useState$(), { run } = useUi(), now = useNow()
+  const [open, setOpen] = useState<Open>(null)
+  const active = c && c.expiresAt > now ? c : null, here = active?.kind === 'here'
+  return <section class="mine">
+    <Lighter handle={me.handle} lit={here} fuel={active ? fuelOf(active, now) : 1} />
+    <div>
+      <h2>{active ? placeOf(active.area) : t('inside')}</h2>
+      <p>{active ? `${t(here ? 'minutes_left' : 'starts_in', { n: minutesLeft(active.expiresAt - (here ? 0 : 5 * 60_000), now) })}, ${t(`seen_${active.visibility}` as Key)}` : t('inside_hint')}</p>
+      <div class="actions">{!active ? <><button class="primary" onClick={() => setOpen('here')}>{t('checkin')}</button><button onClick={() => setOpen('soon')}>{t('in_five')}</button></>
+        : here ? <><button class="primary" onClick={() => run(() => api('POST', '/checkin/extend', {}))}>{t('extend')}</button><button onClick={() => run(() => api('DELETE', '/checkin'))}>{t('leave')}</button></>
+        : <><button class="primary" onClick={() => run(() => api('POST', '/checkin', { area: active.area, kind: 'here', minutes: 20, visibility: active.visibility }))}>{t('arrived')}</button><button onClick={() => run(() => api('DELETE', '/checkin'))}>{t('cancel_soon')}</button></>}</div>
     </div>
+    <CheckinDialog kind={open} onClose={() => setOpen(null)} />
   </section>
 }
 
 function AlertCard({ a }: { a: Alert }) {
   const { run } = useUi(), now = useNow(), [who, setWho] = useState(false)
   const when = a.startsAt > now ? t('starts_in', { n: minutesLeft(a.startsAt, now) }) : t('starts_now')
-  return <article class="warning">
-    <h3>{a.mine ? t('alert_mine') : t('alert_says', { who: a.sender.handle })}</h3>
-    <p>{a.groupName}: {areaName(areaBySlug(a.area))}, {when}</p>
-    {a.mine ? (a.answers.length ? <ul class="answers">{a.answers.map(x => <li><b>{x.handle}</b> {t(`a_${x.answer}` as Key)}</li>)}</ul> : <p class="small">{t('alert_waiting')}</p>)
-      : <><div class="three">{ANSWERS.map(x => <button class={a.myAnswer === x ? 'primary' : ''} aria-pressed={a.myAnswer === x}
-        onClick={() => run(() => api('PUT', `/alerts/${a.id}/answer`, { answer: x satisfies Answer }))}>{t(`a_${x}` as Key)}</button>)}</div>
-        <button class="plain" onClick={() => setWho(true)}>{t('profile')}</button></>}
-    {who && <ProfileDialog p={a.sender} onClose={() => setWho(false)} />}
+  return <article class="card">
+    <button class="person" onClick={() => setWho(true)}><Lighter handle={a.sender.handle} lit />
+      <span><b>{t('alert_says', { who: a.sender.handle })}</b><small>{a.groupName}, {placeOf(a.area)}, {when}</small></span></button>
+    <div class="three">{ANSWERS.map(x => <button class={a.myAnswer === x ? 'primary' : ''} aria-pressed={a.myAnswer === x}
+      onClick={() => run(() => api('PUT', `/alerts/${a.id}/answer`, { answer: x satisfies Answer }))}>{t(`a_${x}` as Key)}</button>)}</div>
+    {who && <ProfileDialog p={a.sender} lit onClose={() => setWho(false)} />}
   </article>
 }
 
 export function Now() {
   const s = useState$(), now = useNow(), { run } = useUi()
-  const [area, setArea] = useState(''), [tag, setTag] = useState(''), [openId, setOpen] = useState(''), [pinger, setPinger] = useState<Profile | null>(null)
+  const [filters, setFilters] = useState<string[]>([]), [openId, setOpen] = useState(''), [pinger, setPinger] = useState<Profile | null>(null)
   const everyone = s.people.filter(p => p.expiresAt > now)
-  const people = everyone.filter(p => (!area || p.area === area) && (!tag || p.tags.includes(tag)))
+  const inAreas = filters.filter(f => areaBySlug(f)), withTags = filters.filter(f => !areaBySlug(f))
+  const people = everyone.filter(p => (!inAreas.length || inAreas.includes(p.area)) && withTags.every(x => p.tags.includes(x)))
   const open = everyone.find(p => p.id === openId)
   const status = (p: Person) => p.kind === 'soon' ? t('soon') : t('minutes_left', { n: minutesLeft(p.expiresAt, now) })
-  const usedTags = ALL_TAGS.filter(x => x === tag || everyone.some(p => p.tags.includes(x)))
+  const options = [...areas.filter(a => filters.includes(a.slug) || everyone.some(p => p.area === a.slug)).map(a => ({ id: a.slug, label: areaName(a) })),
+    ...ALL_TAGS.filter(x => filters.includes(x) || everyone.some(p => p.tags.includes(x))).map(x => ({ id: x, label: t(x as Key) }))]
   return <>
-    <h1>{t('home_title')}</h1>
+    <header class="top"><h1>{t('home_title')}</h1>{everyone.length > 0 && <span>{t('visible_n', { n: everyone.length })}</span>}</header>
     <MyStatus />
     <div aria-live="polite">
-      {s.pings.map(p => <button class="ping" onClick={() => setPinger(p)}><Avatar handle={p.handle} />{t('comes', { who: p.handle })}</button>)}
+      {s.pings.map(p => <button class="card person" onClick={() => setPinger(p)}><Lighter handle={p.handle} /><span><b>{t('comes', { who: p.handle })}</b></span></button>)}
       {s.alerts.filter(a => !a.mine && a.myAnswer !== 'no').map(a => <AlertCard key={a.id} a={a} />)}
     </div>
-    {everyone.length > 0 && <div class="two filters">
-      <Field label={t('filter_area')}><select value={area} onChange={e => setArea(e.currentTarget.value)}><option value="">{t('all_areas')}</option>{areas.map(a => <option value={a.slug}>{areaName(a)}</option>)}</select></Field>
-      <Field label={t('filter_tag')}><select value={tag} onChange={e => setTag(e.currentTarget.value)}><option value="">{t('all_tags')}</option>{usedTags.map(x => <option value={x}>{t(x as Key)}</option>)}</select></Field>
+    {everyone.length > 0 && <div class="chips scroll" role="group" aria-label={t('filters')}>
+      <label class="pick"><input type="checkbox" checked={!filters.length} onChange={() => setFilters([])} /><span>{t('all')}</span></label>
+      {options.map(o => <label class="pick" key={o.id}><input type="checkbox" checked={filters.includes(o.id)}
+        onChange={() => setFilters(filters.includes(o.id) ? filters.filter(f => f !== o.id) : [...filters, o.id])} /><span>{o.label}</span></label>)}
     </div>}
-    {people.length ? <ul class="grid">{people.map(p => <li key={p.id}><button class="card" onClick={() => setOpen(p.id)}>
-      <Avatar handle={p.handle} /><b>{p.handle}</b><span>{areaName(areaBySlug(p.area))}</span><span class={p.kind}>{status(p)}</span>
-      {p.tags.length > 0 && <span class="muted">{p.tags.slice(0, 2).map(x => t(x as Key)).join(', ')}</span>}
+    {people.length ? <ul class="grid">{people.map(p => <li key={p.id}><button class={p.kind === 'here' ? 'tile lit' : 'tile'} onClick={() => setOpen(p.id)}>
+      <Lighter handle={p.handle} lit={p.kind === 'here'} fuel={fuelOf(p, now)} /><b>{p.handle}</b><small>{placeOf(p.area)}</small><small>{status(p)}</small>
     </button></li>)}</ul> : <p class="empty">{t(everyone.length ? 'filter_empty' : 'home_empty')}</p>}
-    {open && <ProfileDialog p={open} onClose={() => setOpen('')} action={<>
-      <p>{areaName(areaBySlug(open.area))}, {status(open)}</p>
-      <button class="primary" disabled={open.pinged} onClick={() => run(() => api('POST', '/ping', { userId: open.id }))}>{t(open.pinged ? 'coming_sent' : 'coming')}</button>
-    </>} />}
+    {open && <ProfileDialog p={open} lit={open.kind === 'here'} fuel={fuelOf(open, now)} where={`${placeOf(open.area)}, ${status(open)}`} onClose={() => setOpen('')} action={
+      <button class="primary wide" disabled={open.pinged} onClick={() => run(() => api('POST', '/ping', { userId: open.id }))}>{t(open.pinged ? 'coming_sent' : 'coming')}</button>} />}
     {pinger && <ProfileDialog p={pinger} onClose={() => setPinger(null)} />}
   </>
 }
 
 export function Areas() {
-  const { counts } = useState$(), [map, setMap] = useState(false), [open, setOpen] = useState('')
+  const { counts } = useState$(), [open, setOpen] = useState('')
+  const order = [...areas].sort((a, b) => (counts[b.slug] === '1-2' ? 1 : Number(counts[b.slug])) - (counts[a.slug] === '1-2' ? 1 : Number(counts[a.slug])))
   return <>
+    <div class="venue"><VenueMap selected={open} counts={counts} onPick={setOpen} /></div>
     <h1>{t('areas_title')}</h1>
-    <p class="muted">{t('areas_note')}</p>
-    <div class="maps">{map ? <iframe class="map" src="https://40c3.c3nav.de/embed/l/smoking/" title={t('areas_title')} referrerpolicy="no-referrer" />
-      : <><button onClick={() => setMap(true)}>{t('map_load')}</button><p class="hint">{t('map_note')}</p></>}</div>
-    <ul class="list">{areas.map(a => <li>
-      <div><h2>{areaName(a)}</h2><p>{areaWhere(a)}, {t('level', { n: a.level })}</p><a href={a.c3nav_url} target="_blank" rel="noreferrer">{t('route')}</a></div>
-      <div class="end"><b>{counts[a.slug] ? t('people_here', { n: counts[a.slug]! }) : t('nobody_here')}</b><button onClick={() => setOpen(a.slug)}>{t('checkin')}</button></div>
+    <p class="hint">{t('areas_note')}</p>
+    <ul class="rows">{order.map(a => <li class="area">
+      <button class="row" onClick={() => setOpen(a.slug)}><i class={counts[a.slug] ? 'num on' : 'num'}>{num(a.slug)}</i>
+        <span><b>{areaName(a)}</b><small>{areaWhere(a)}</small></span><em>{counts[a.slug] ? t('people_here', { n: counts[a.slug]! }) : t('nobody_here')}</em></button>
+      <a class="round" href={a.c3nav_url} target="_blank" rel="noreferrer" aria-label={`${t('route')}: ${areaName(a)}`}><Icon name="route" /></a>
     </li>)}</ul>
-    {open && <Dialog title={areaName(areaBySlug(open))} onClose={() => setOpen('')}><CheckinForm area={open} kind="here" onDone={() => { setOpen(''); go('/') }} /></Dialog>}
+    {open && <CheckinDialog key={open} kind="here" area={open} onClose={() => setOpen('')} />}
   </>
 }
 
 export function AreaLanding({ slug }: { slug: string }) {
-  const a = areaBySlug(slug)
-  if (!a) return <><h1>{t('unknown_area')}</h1><Link to="/areas">{t('areas_title')}</Link></>
-  return <><h1>{t('qr_title')}</h1><p>{areaName(a)}: {areaWhere(a)}</p><CheckinForm area={slug} kind="here" onDone={() => go('/', true)} /></>
+  if (!areaBySlug(slug)) return <><h1>{t('unknown_area')}</h1><Link to="/areas">{t('areas_title')}</Link></>
+  return <><h1>{t('qr_title')}</h1><CheckinForm area={slug} kind="here" onDone={() => go('/', true)} /></>
 }
 
 export function AlertPage() {
-  const { groups, alerts } = useState$(), { run } = useUi()
+  const { groups, alerts, checkin, me } = useState$(), { run } = useUi(), now = useNow()
   const [group, setGroup] = useStored('alert-group', groups[0]?.id ?? '', groups.map(g => g.id))
   const [area, setArea] = useStored('area', areas[0]!.slug, areas.map(a => a.slug))
   const [when, setWhen] = useStored('alert-when', 'now', ['now', 'in5'])
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(false), [again, setAgain] = useState(false), [open, setOpen] = useState<Open>(null)
   const target = groups.some(g => g.id === group) ? group : groups[0]?.id
-  if (!target) return <><h1>{t('alert_title')}</h1><p class="empty">{t('alert_none')}</p><Link class="button primary" to="/groups">{t('groups')}</Link></>
+  if (!target) return <><h1>{t('alert_title')}</h1><div class="lonely"><Lighter handle={me.handle} fuel={1} /><p>{t('alert_none')}</p><Link class="button primary" to="/groups">{t('groups')}</Link></div></>
+  const sent = again ? undefined : alerts.find(a => a.mine && a.groupId === target)
+  const coming = sent?.answers.filter(x => x.answer === 'coming') ?? []
+  const others = alerts.filter(a => !a.mine)
   return <>
-    <h1>{t('alert_title')}</h1>
-    <form onSubmit={async e => {
+    <h1>{t(sent ? 'alert_sent' : 'alert_title')}</h1>
+    {groups.length > 1 && <Choice chips legend={t('alert_group')} value={target} onChange={setGroup} options={groups.map(g => ({ value: g.id, label: g.name }))} />}
+    {sent ? <section class="sent" aria-live="polite">
+      <div class="come">{(coming.length ? coming.slice(0, 5) : [{ handle: me.handle }]).map(x => <Lighter key={x.handle} handle={x.handle} lit />)}</div>
+      <h2>{coming.length ? t(coming.length === 1 ? 'one_coming' : 'n_coming', { n: coming.length }) : t('alert_waiting')}</h2>
+      <p class="hint">{sent.groupName}, {placeOf(sent.area)}, {sent.startsAt > now ? t('starts_in', { n: minutesLeft(sent.startsAt, now) }) : t('starts_now')}</p>
+      <ul class="rows">{sent.answers.map(x => <li class="row"><span class="mini"><Lighter handle={x.handle} /></span><span><b>{x.handle}</b></span><em class={x.answer === 'coming' ? 'yes' : ''}>{t(`a_${x.answer}` as Key)}</em></li>)}</ul>
+      {(!checkin || checkin.expiresAt <= now) && <button class="primary wide" onClick={() => setOpen('here')}>{t('checkin_at', { area: placeOf(sent.area) })}</button>}
+      <button class="wide" onClick={() => setAgain(true)}>{t('alert_again')}</button>
+      <CheckinDialog kind={open} area={sent.area} onClose={() => setOpen(null)} />
+    </section> : <form onSubmit={async e => {
       e.preventDefault()
       setBusy(true)
-      await run(() => api('POST', `/groups/${target}/alert`, { area, when }), t('alert_sent'))
+      if (await run(() => api('POST', `/groups/${target}/alert`, { area, when }))) setAgain(false)
       setBusy(false)
     }}>
-      <Choice legend={t('alert_group')} value={target} onChange={setGroup} options={groups.map(g => ({ value: g.id, label: g.name }))} />
-      <AreaSelect value={area} onChange={setArea} />
+      <button class="ignite" disabled={busy}><Lighter handle={me.handle} fuel={1} lit={busy} /><b>{t('alert_button')}</b><small>{t('alert_tap', { group: groups.find(g => g.id === target)!.name })}</small></button>
       <Choice legend={t('when')} value={when} onChange={setWhen} options={[{ value: 'now', label: t('when_now') }, { value: 'in5', label: t('when_in5') }]} />
-      <button class="primary huge" disabled={busy}>{t('alert_button')}</button>
-    </form>
-    <PushSettings />
-    {alerts.length > 0 && <section aria-live="polite"><h2>{t('recent_alerts')}</h2>{alerts.map(a => <AlertCard key={a.id} a={a} />)}</section>}
+      <AreaSelect value={area} onChange={setArea} />
+    </form>}
+    <PushHint />
+    {others.length > 0 && <section aria-live="polite"><h2>{t('recent_alerts')}</h2>{others.map(a => <AlertCard key={a.id} a={a} />)}</section>}
   </>
 }
 
-function PushSettings({ always = false }) {
+function PushSettings() {
   const { run } = useUi(), [, redraw] = useState(0)
   const act = (f: () => Promise<void>) => run(f).then(() => redraw(n => n + 1))
-  if (push.enabled()) return always ? <section><h2>{t('push')}</h2><p>{t('push_active')}</p><button onClick={() => act(push.disable)}>{t('push_off')}</button></section> : null
-  return <section><h2>{t('push')}</h2>
-    {push.needsInstall ? <><p>{t('push_ios')}</p><ol><li>{t('push_ios1')}</li><li>{t('push_ios2')}</li><li>{t('push_ios3')}</li></ol></>
-      : !push.supported ? <p>{t('push_unsupported')}</p>
-      : Notification.permission === 'denied' ? <p>{t('push_denied')}</p>
-      : <><p>{t('push_why')}</p><button onClick={() => act(push.enable)}>{t('push_on')}</button></>}
-  </section>
+  if (push.enabled()) return <><p>{t('push_active')}</p><button class="wide" onClick={() => act(push.disable)}>{t('push_off')}</button></>
+  if (push.needsInstall) return <><p>{t('push_ios')}</p><ol><li>{t('push_ios1')}</li><li>{t('push_ios2')}</li><li>{t('push_ios3')}</li></ol></>
+  if (!push.supported) return <p>{t('push_unsupported')}</p>
+  if (Notification.permission === 'denied') return <p>{t('push_denied')}</p>
+  return <><p>{t('push_why')}</p><button class="primary wide" onClick={() => act(push.enable)}>{t('push_on')}</button></>
 }
+const PushHint = () => push.enabled() || !push.supported && !push.needsInstall ? null : <section class="card"><h2>{t('push')}</h2><PushSettings /></section>
 
 function NameForm({ value = '', button, onSave }: { value?: string; button: string; onSave: (name: string) => Promise<boolean> }) {
   const [name, setName] = useState(value)
@@ -141,20 +150,20 @@ function NameForm({ value = '', button, onSave }: { value?: string; button: stri
 }
 
 export function Groups() {
-  const { groups } = useState$(), { run } = useUi()
+  const { groups, me } = useState$(), { run } = useUi()
   return <>
     <h1>{t('groups_title')}</h1>
-    {groups.length ? <ul class="list">{groups.map(g => <li><Link to={'/groups/' + g.id}><h2>{g.name}</h2></Link>
-      <span class="muted">{[g.owner && t('owner'), g.muted && t('muted')].filter(Boolean).join(', ')}</span></li>)}</ul> : <p class="empty">{t('groups_empty')}</p>}
-    <NameForm button={t('group_create')} onSave={name => run(async () => go('/groups/' + (await api('POST', '/groups', { name })).id))} />
-    {groups.length > 0 && <PushSettings />}
+    {groups.length ? <ul class="rows">{groups.map(g => <Row icon="users" label={g.name} to={'/groups/' + g.id} value={[g.owner && t('owner'), g.muted && t('muted')].filter(Boolean).join(', ')} />)}</ul>
+      : <div class="lonely"><Lighter handle={me.handle} fuel={1} /><p>{t('groups_empty')}</p></div>}
+    <section class="card"><h2>{t('group_new')}</h2><NameForm button={t('group_create')} onSave={name => run(async () => go('/groups/' + (await api('POST', '/groups', { name })).id))} /></section>
+    {groups.length > 0 && <PushHint />}
   </>
 }
 
 type GroupInfo = { id: string; name: string; owner: boolean; members: (Profile & { owner: boolean })[]; invite: { token: string } | null }
 export function Group({ id }: { id: string }) {
-  const s = useState$(), { run } = useUi()
-  const [g, setG] = useState<GroupInfo | null>(null), [who, setWho] = useState('')
+  const s = useState$(), { run } = useUi(), now = useNow()
+  const [g, setG] = useState<GroupInfo | null>(null), [who, setWho] = useState(''), [dialog, setDialog] = useState<'invite' | 'rename' | null>(null)
   const load = async () => setG(await api('GET', '/groups/' + id))
   useEffect(() => { load().catch(e => { if (e.message === 'gone') go('/groups', true) }) }, [id, s])
   if (!g) return <p>{t('loading')}</p>
@@ -163,28 +172,31 @@ export function Group({ id }: { id: string }) {
   const away = (path: string) => run(async () => { await api('DELETE', `/groups/${id}${path}`); go('/groups', true) })
   const link = g.invite && `${location.origin}/app/i/${g.invite.token}`
   const person = g.members.find(m => m.id === who)
+  // Only what this viewer may see anyway: someone hidden simply stays unlit.
+  const outside = (m: Profile) => [m.id === s.me.id ? s.checkin : s.people.find(p => p.id === m.id)].find(c => c && c.kind === 'here' && c.expiresAt > now)
+  const spot = person && outside(person)
   return <>
-    <Link class="back" to="/groups">{t('back')}</Link>
-    <h1>{g.name}</h1>
-    <button onClick={() => act('PUT', '/mute', { muted: !muted })}>{t(muted ? 'unmute' : 'mute')}</button>
-    {g.owner && <section><h2>{t('invite')}</h2><p class="hint">{t('invite_hint')}</p>
-      {link ? <><Qr text={link} label={link} /><p class="break">{link}</p><div class="row">
+    <header class="top"><Link class="round" to="/groups" label={t('back')}><Icon name="back" size={22} /></Link><h1>{g.name}</h1></header>
+    <ul class="shelf">{g.members.map(m => { const c = outside(m); return <li key={m.id}><button onClick={() => m.id === s.me.id ? go('/me') : setWho(m.id)}>
+      <Lighter handle={m.handle} lit={!!c} fuel={c ? fuelOf(c, now) : .75} /><b>{m.handle}</b>{m.owner && <small>{t('owner')}</small>}</button></li> })}</ul>
+    <p class="hint">{t('group_outside', { n: g.members.filter(outside).length, max: g.members.length })}</p>
+    <ul class="rows">
+      {g.owner && <Row icon="qr" label={t('invite')} value={t('invite_hint')} onClick={() => setDialog('invite')} />}
+      <Row icon="bell" label={t('group_alerts')} on={!muted} onClick={() => act('PUT', '/mute', { muted: !muted })} />
+      {g.owner && <Row icon="pencil" label={t('rename')} onClick={() => setDialog('rename')} />}
+      <Row icon="leave" label={t('group_leave')} onClick={() => confirm(t('group_leave_confirm')) && away('/members/' + s.me.id)} />
+      {g.owner && <Row icon="trash" danger label={t('group_delete')} onClick={() => confirm(t('group_delete_confirm')) && away('')} />}
+    </ul>
+    <PushHint />
+    {dialog === 'rename' && <Dialog title={t('rename')} onClose={() => setDialog(null)}><NameForm value={g.name} button={t('save')} onSave={async name => { const ok = await act('PUT', '', { name }, t('saved')); if (ok) setDialog(null); return ok }} /></Dialog>}
+    {dialog === 'invite' && <Dialog title={t('invite')} onClose={() => setDialog(null)}><p class="hint">{t('invite_hint')}</p>
+      {link ? <><Qr text={link} label={link} /><p class="link">{link}</p><div class="stack">
+        {'share' in navigator && <button class="primary" onClick={() => navigator.share({ title: 'Kippr', url: link }).catch(() => {})}>{t('share')}</button>}
         <button onClick={() => run(() => navigator.clipboard.writeText(link), t('copied'))}>{t('copy')}</button>
-        {'share' in navigator && <button onClick={() => navigator.share({ title: 'Kippr', url: link }).catch(() => {})}>{t('share')}</button>}
-        <button onClick={() => act('DELETE', '/invite')}>{t('invite_revoke')}</button></div></>
-        : <button class="primary" onClick={() => act('POST', '/invite', {})}>{t('invite_new')}</button>}
-    </section>}
-    <section><h2>{t('members')}</h2><ul class="list">{g.members.map(m => <li>
-      <button class="person" onClick={() => m.id !== s.me.id && setWho(m.id)}><Avatar handle={m.handle} /><b>{m.handle}</b></button>
-      {m.owner && <span class="muted">{t('owner')}</span>}
-    </li>)}</ul></section>
-    <PushSettings />
-    {g.owner && <section><h2>{t('rename')}</h2><NameForm key={g.name} value={g.name} button={t('save')} onSave={name => act('PUT', '', { name }, t('saved'))} /></section>}
-    <div class="row">
-      <button class="danger" onClick={() => confirm(t('group_leave_confirm')) && away('/members/' + s.me.id)}>{t('group_leave')}</button>
-      {g.owner && <button class="danger" onClick={() => confirm(t('group_delete_confirm')) && away('')}>{t('group_delete')}</button>}
-    </div>
-    {person && <ProfileDialog p={person} onClose={() => setWho('')} action={g.owner && <div class="row">
+        <button class="plain" onClick={() => act('DELETE', '/invite')}>{t('invite_revoke')}</button></div></>
+        : <button class="primary wide" onClick={() => act('POST', '/invite', {})}>{t('invite_new')}</button>}
+    </Dialog>}
+    {person && <ProfileDialog p={person} lit={!!spot} fuel={spot ? fuelOf(spot, now) : undefined} where={spot ? placeOf(spot.area) : undefined} onClose={() => setWho('')} action={g.owner && <div class="two">
       <button onClick={() => confirm(t('owner_confirm', { who: person.handle })) && act('PUT', '/owner', { userId: person.id })}>{t('make_owner')}</button>
       <button onClick={() => confirm(t('remove_confirm', { who: person.handle })) && act('DELETE', '/members/' + person.id)}>{t('remove')}</button>
     </div>} />}
@@ -197,7 +209,7 @@ export function Invite({ token }: { token: string }) {
   if (gone) return <><h1>{t('e_invite_gone')}</h1><Link to="/groups">{t('groups')}</Link></>
   if (name === null) return <p>{t('loading')}</p>
   return <><h1>{t('join_title', { name })}</h1><p>{t('join_note')}</p>
-    <button class="primary" onClick={() => run(async () => go('/groups/' + (await api('POST', '/invites/' + encodeURIComponent(token), {})).id, true))}>{t('join')}</button></>
+    <button class="primary wide" onClick={() => run(async () => go('/groups/' + (await api('POST', '/invites/' + encodeURIComponent(token), {})).id, true))}>{t('join')}</button></>
 }
 
 export function ProfileForm() {
@@ -206,41 +218,43 @@ export function ProfileForm() {
   const toggle = (x: string) => setP({ ...p, tags: p.tags.includes(x) ? p.tags.filter(y => y !== x) : [...p.tags, x] })
   const label = (k: Key) => `${t(k)} (${t('optional')})`
   return <form onSubmit={async e => { e.preventDefault(); if (await run(() => api('PUT', '/me', p), t('saved'))) go('/me') }}>
-    <Link class="back" to="/me">{t('back')}</Link><h1>{t('edit_profile')}</h1>
+    <header class="top"><Link class="round" to="/me" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('edit_profile')}</h1></header>
     <Field label={label('pronouns')}><input maxLength={30} value={p.pronouns} onInput={e => setP({ ...p, pronouns: e.currentTarget.value })} /></Field>
     <Field label={label('bio')}><textarea maxLength={140} rows={3} value={p.bio} onInput={e => setP({ ...p, bio: e.currentTarget.value })} /></Field>
     <Field label={label('dect')}><input inputMode="numeric" pattern="[0-9]{2,6}" maxLength={6} value={p.dect} onInput={e => setP({ ...p, dect: e.currentTarget.value })} /></Field>
     <h2>{t('tags')} <small aria-live="polite">{t('tags_count', { n: p.tags.length, max: MAX_TAGS })}</small></h2>
-    {Object.entries(TAGS).map(([group, tags]) => <fieldset><legend>{t(`t_${group}` as Key)}</legend><div class="choices">{tags.map(x =>
-      <label class="chip"><input type="checkbox" checked={p.tags.includes(x)} disabled={p.tags.length >= MAX_TAGS && !p.tags.includes(x)} onChange={() => toggle(x)} /><span>{t(x as Key)}</span></label>)}</div></fieldset>)}
+    {Object.entries(TAGS).map(([group, tags]) => <fieldset><legend>{t(`t_${group}` as Key)}</legend><div class="chips">{tags.map(x =>
+      <label class="pick"><input type="checkbox" checked={p.tags.includes(x)} disabled={p.tags.length >= MAX_TAGS && !p.tags.includes(x)} onChange={() => toggle(x)} /><span>{t(x as Key)}</span></label>)}</div></fieldset>)}
     <p class="hint">{t('flirt_hint')}</p>
     <button class="primary">{t('save')}</button>
   </form>
 }
 
 export function MePage() {
-  const { me } = useState$(), { run } = useUi(), now = useNow()
-  const [blocked, setBlocked] = useState<{ id: string; handle: string }[]>([])
+  const { me, checkin } = useState$(), { run } = useUi(), now = useNow()
+  const [blocked, setBlocked] = useState<{ id: string; handle: string }[]>([]), [dialog, setDialog] = useState<'quiet' | 'push' | 'blocked' | null>(null)
   const loadBlocked = async () => setBlocked(await api('GET', '/blocks'))
   useEffect(() => { void loadBlocked().catch(() => {}) }, [])
+  const quiet = me.quietUntil > now, here = checkin?.kind === 'here' && checkin.expiresAt > now, close = () => setDialog(null)
+  const other = lang === 'de' ? 'en' : 'de'
   return <>
-    <div class="who"><Avatar handle={me.handle} /><div><h1>{me.handle}</h1><p>{[me.pronouns, me.dect && 'DECT ' + me.dect].filter(Boolean).join(', ')}</p></div></div>
+    <div class="who me"><Lighter handle={me.handle} lit={here} fuel={here ? fuelOf(checkin, now) : 1} /><div><h1>{me.handle}</h1>{me.pronouns && <p>{me.pronouns}</p>}{me.dect && <p>DECT <span class="mono">{me.dect}</span></p>}</div></div>
     {me.bio && <p class="bio">{me.bio}</p>}<Tags tags={me.tags} />
-    <Link class="button" to="/me/edit">{t('edit_profile')}</Link>
-    <section><h2>{t('quiet')}</h2><p class="hint">{t('quiet_hint')}</p>
-      {me.quietUntil > now ? <div class="row"><b>{t('quiet_until', { time: time(me.quietUntil) })}</b><button onClick={() => run(() => api('PUT', '/me/quiet', { minutes: 0 }))}>{t('quiet_off')}</button></div>
-        : <div class="three">{[1, 4, 10].map(n => <button onClick={() => run(() => api('PUT', '/me/quiet', { minutes: n * 60 }))}>{t('hours', { n })}</button>)}</div>}
-    </section>
-    <PushSettings always />
-    <section><h2>{t('language')}</h2><div class="two">{(['de', 'en'] as const).map(l => <button aria-pressed={lang === l} class={lang === l ? 'primary' : ''}
-      onClick={() => { setLang(l); void run(() => api('PUT', '/me/lang', { lang: l })) }}>{l === 'de' ? 'Deutsch' : 'English'}</button>)}</div></section>
-    <section><h2>{t('blocked_people')}</h2>{blocked.length ? <ul class="list">{blocked.map(b => <li><b>{b.handle}</b>
-      <button onClick={() => run(async () => { await api('DELETE', '/blocks/' + b.id); await loadBlocked() })}>{t('unblock')}</button></li>)}</ul> : <p class="muted">{t('blocked_none')}</p>}</section>
-    <section><h2>{t('quit_help')}</h2><p>{t('quit_text')} <a href="tel:+498008313131">0800 8 31 31 31</a></p></section>
-    <div class="stack">
-      <Link class="button" to="/me/security">{t('security')}</Link>
-      {me.isAdmin && <Link class="button" to="/admin">{t('admin')}</Link>}
-    </div>
+    <ul class="rows">
+      <Row icon="pencil" label={t('edit_profile')} to="/me/edit" />
+      <Row icon="moon" label={t('quiet')} value={quiet ? t('quiet_until', { time: time(me.quietUntil) }) : t('quiet_hint')} on={quiet} onClick={() => quiet ? run(() => api('PUT', '/me/quiet', { minutes: 0 })) : setDialog('quiet')} />
+      <Row icon="bell" label={t('push')} on={push.enabled()} onClick={() => setDialog('push')} />
+      <Row icon="key" label={t('security')} to="/me/security" />
+      <Row icon="language" label={t('language')} value={lang === 'de' ? 'Deutsch' : 'English'} onClick={() => { setLang(other); void run(() => api('PUT', '/me/lang', { lang: other })) }} />
+      <Row icon="ban" label={t('blocked_people')} value={blocked.length ? String(blocked.length) : t('blocked_none')} onClick={() => setDialog('blocked')} />
+      {me.isAdmin && <Row icon="shield" label={t('admin')} to="/admin" />}
+      <Row icon="heart" label={t('quit_help')} value={`${t('quit_text')} 0800 8 31 31 31`} href="tel:+498008313131" />
+    </ul>
+    {dialog === 'quiet' && <Dialog title={t('quiet')} onClose={close}><p>{t('quiet_hint')}</p><div class="three">{[1, 4, 10].map(n =>
+      <button onClick={async () => { if (await run(() => api('PUT', '/me/quiet', { minutes: n * 60 }))) close() }}>{t('hours', { n })}</button>)}</div></Dialog>}
+    {dialog === 'push' && <Dialog title={t('push')} onClose={close}><PushSettings /></Dialog>}
+    {dialog === 'blocked' && <Dialog title={t('blocked_people')} onClose={close}>{blocked.length ? <ul class="rows">{blocked.map(b => <li class="row"><span class="mini"><Lighter handle={b.handle} /></span><span><b>{b.handle}</b></span>
+      <button onClick={() => run(async () => { await api('DELETE', '/blocks/' + b.id); await loadBlocked() })}>{t('unblock')}</button></li>)}</ul> : <p>{t('blocked_none')}</p>}</Dialog>}
   </>
 }
 

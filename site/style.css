@@ -1,50 +1,90 @@
-/* Drab brown is Pantone 448 C, the colour picked for plain cigarette packaging. */
-:root{--drab:#4a412a;--ink:#16140f;--paper:#fff;--ash:#ecebe7;--mute:#5c584e;--ember:#c8370a}
+/* A quiet lab page. Colour comes from the lighters. */
+@font-face{font-family:Schibsted;src:url(fonts/schibsted-grotesk.woff2) format("woff2");font-weight:400 900;font-display:swap}
+@font-face{font-family:"DM Mono";src:url(fonts/dm-mono.woff2) format("woff2");font-display:swap}
+:root{--bg:#f6f7f6;--ink:#1a1b1c;--soft:#4d5051;--tint:#e9ebe9;--line:#d3d6d3;--night:#141415}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 "Helvetica Neue",Helvetica,Arial,sans-serif}
-.wrap{max-width:68rem;margin:0 auto;padding:0 1.25rem}
+html{scroll-behavior:smooth;scroll-padding-top:1rem}
+body{margin:0;background:var(--bg);color:var(--ink);font:1.0625rem/1.55 Schibsted,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:90rem;margin:0 auto;padding:0 clamp(1.25rem,5.5vw,5rem)}
 a{color:inherit;text-underline-offset:.2em}
-a:focus-visible,summary:focus-visible{outline:3px solid var(--ember);outline-offset:3px}
-.satire{background:var(--ink);color:#fff;font-size:.9rem;padding:.5rem 0}
-.satire p{margin:0 auto;max-width:68rem}
-.top{background:var(--drab);color:#fff}
-.top .wrap{display:flex;flex-wrap:wrap;gap:1rem 2rem;align-items:center;justify-content:space-between;padding-block:1.25rem}
-.brand{font-weight:700;font-size:1.25rem;line-height:1.15;text-decoration:none}
-nav{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem}
-nav a{padding:.35rem 0;text-decoration:none}
+:focus-visible{outline:2px solid #d8420f;outline-offset:3px;border-radius:4px}
+img{display:block}
+h1,h2,h3,p,ul,dl,dd,figure{margin:0;padding:0}
+ul{list-style:none}
+h1,h2{font-weight:500;letter-spacing:-.02em;text-wrap:balance;hyphens:manual}
+h1{font-size:clamp(2.625rem,4.8vw,4.25rem);line-height:1.04;letter-spacing:-.03em}
+h2{font-size:clamp(2rem,2.9vw,2.5rem);line-height:1.1}
+p,dd{color:var(--soft)}
+.satire{background:var(--ink);font-size:.875rem;line-height:1.25rem;padding:.5rem 0;text-align:center}
+.satire p{color:#e4e5e4}
+.top{padding:1rem 0}
+.top .wrap{display:flex;flex-wrap:wrap;gap:.25rem 2rem;align-items:center;justify-content:space-between}
+.brand{display:flex;gap:.625rem;align-items:center;font-weight:600;font-size:1.125rem;text-decoration:none;min-height:2.75rem}
+nav{display:flex;flex-wrap:wrap;gap:0 1.75rem;font-size:.9375rem}
+nav a{padding:.625rem 0;text-decoration:none}
 nav a:hover{text-decoration:underline}
-h1,h2,h3{line-height:1.15;text-wrap:balance}
-h1{font-size:clamp(2rem,6vw,3.75rem);margin:0;letter-spacing:-.02em}
-h2{font-size:clamp(1.5rem,3.5vw,2.1rem);margin:0 0 1rem}
-h3{font-size:1.15rem;margin:0 0 .35rem}
-p{max-width:65ch}
-section{padding:3.5rem 0}
-.hero{background:var(--drab);padding:2rem 0 4rem}
-.warning{background:#fff;border:.7rem solid #000;padding:clamp(1.25rem,4vw,3rem)}
-.warning p{font-size:1.2rem;margin:1.25rem 0 0}
-.cig{display:flex;height:2.5rem;margin:2.5rem 0 .75rem}
-.cig span{display:block}
-.cig .filter{flex:0 0 22%;background:#c98f45}
-.cig .paper{flex:1;background:#f7f5ef;border:1px solid #c9c5b8;border-inline:0}
-.cig .glow{flex:0 0 1rem;background:var(--ember)}
-.cig .ash{flex:0 0 14%;background:#a5a198;border-radius:0 .5rem .5rem 0}
-.scale{display:flex;justify-content:space-between;font-size:.95rem;color:var(--mute)}
-.scale b{color:var(--ember)}
+.button{display:inline-flex;align-items:center;min-height:3rem;border-radius:.625rem;padding:.5rem 1.25rem;background:var(--ink);color:#fff;font-weight:600;font-size:1rem;text-decoration:none;transition:background-color .15s}
+.button:hover{background:#35373a}
+.button.ghost{background:#e2e5e2;color:var(--ink)}
+.button.ghost:hover{background:var(--line)}
+.actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.5rem}
 .split{display:grid;gap:2.5rem 4rem}
-.tint{background:var(--ash)}
-dl{margin:0}
-dl div{display:grid;gap:.15rem 1.5rem;padding:1rem 0;border-top:1px solid #b9b5a9}
-dt{font-weight:700}
-dd{margin:0}
-.rules{list-style:none;margin:0;padding:0;display:grid;gap:1.5rem 3rem}
-.rules strong{display:block;font-size:1.6rem;line-height:1.2}
-details{border-top:1px solid #b9b5a9;padding:.9rem 0}
-summary{font-weight:700;cursor:pointer}
-.app{background:var(--ink);color:#fff}
-.button{display:inline-block;background:var(--ember);color:#fff;font-weight:700;padding:.8rem 1.4rem;text-decoration:none}
-footer{background:var(--drab);color:#fff;padding:2rem 0;font-size:.95rem}
-footer a{margin-right:1.25rem}
-mark{background:#ffe27a}
-@media(min-width:46rem){.split{grid-template-columns:1fr 1.4fr}.rules{grid-template-columns:repeat(3,1fr)}dl div{grid-template-columns:13rem 1fr}}
+.split>*{min-width:0}
+.hero{padding:1.5rem 0 5rem}
+.hero .split{align-items:center}
+.hero p{font-size:1.25rem;line-height:1.5;margin-top:1.5rem;max-width:34rem}
+.tray{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:1rem;overflow:hidden}
+.tray li{display:flex;flex-direction:column;background:linear-gradient(#fff,#eceeec);padding:1.5rem 1rem .875rem;font-size:.8125rem;line-height:1.125rem;color:#565a5b}
+.tray img{height:10.5rem;margin:0 auto 1rem;filter:drop-shadow(5px 8px 6px #14161638)}
+.tray .gone img{filter:none}
+.tray b{font:400 .8125rem/1.25rem "DM Mono",monospace;color:var(--ink)}
+section>.wrap:before{content:"";display:block;border-top:1px solid var(--line);grid-column:1/-1}
+section .wrap{padding-block:0 5rem}
+.split:before{margin-bottom:2.5rem}
+.intro{margin-top:1rem;max-width:26rem}
+.figures{display:grid;gap:3rem;margin-top:3.5rem}
+.figures div{display:flex;flex-direction:column}
+.figures dd:first-of-type{order:-1}
+.figures strong{display:block;font-weight:500;letter-spacing:-.04em;line-height:1;font-size:clamp(4rem,6.5vw,5.5rem);margin-bottom:1rem;color:var(--ink)}
+.figures dt{font-size:1.25rem;font-weight:500}
+.fuel{background:var(--tint);border-radius:1rem;padding:2rem clamp(1rem,3vw,2.5rem);display:flex;flex-direction:column;justify-content:space-between;gap:2.5rem}
+.fuel figcaption{font-size:1.25rem;font-weight:500}
+.fuel ul{display:grid;grid-template-columns:repeat(4,1fr)}
+.fuel li{display:grid;justify-items:center;color:var(--soft);font-size:.9375rem}
+.fuel img{height:clamp(9.5rem,19vw,17rem);margin-bottom:1.25rem;filter:drop-shadow(5px 8px 6px #14161638)}
+.fuel b{font-weight:500;font-size:1.25rem;color:var(--ink);font-variant-numeric:tabular-nums}
+.rules li,.facts div{display:grid;gap:.5rem 1.5rem;padding:1.5rem 0;border-top:1px solid var(--line)}
+.rules li:first-child,.facts div:first-child{border:0;padding-top:0}
+.rules b{font-size:1.5rem;line-height:1.75rem;font-weight:500}
+.rules span{color:var(--soft)}
+.note{margin-top:1rem}
+.facts{margin-top:3rem}
+.facts dt{font-weight:500}
+section.app{background:var(--night);color:#ededed;overflow:hidden}
+section.app .wrap{padding-block:4.5rem 0}
+section.app .wrap:before{display:none}
+.app h2{font-size:clamp(2.25rem,3.7vw,3.25rem);line-height:1.05}
+.app p{color:#b4b4b8;font-size:1.1875rem;margin-top:1.25rem;max-width:30rem}
+.app .button{background:#ededed;color:#141415}
+.app .button:hover{background:#fff}
+.app .split{align-items:center}
+.phone{justify-self:center;width:min(100%,25.5rem);height:34rem;overflow:hidden;border:.5rem solid #2a2a2d;border-bottom:0;border-radius:3rem 3rem 0 0}
+.phone img{width:100%;height:auto}
+details{border-top:1px solid var(--line)}
+details:first-child{border:0}
+summary{font-size:1.25rem;font-weight:500;cursor:pointer;padding:1.125rem 0}
+details p{padding-bottom:1.25rem;max-width:60ch}
+#faq .wrap:before{border:0}
+footer{border-top:1px solid var(--line);padding:1.5rem 0;font-size:.9375rem}
+footer .wrap{display:flex;flex-wrap:wrap;gap:.5rem 2rem;align-items:center;justify-content:space-between}
+footer nav a{padding:.25rem 0}
+.text{max-width:46rem;padding:3rem 0 5rem}
+.text h1{font-size:clamp(2.25rem,4vw,3rem);margin-bottom:2rem}
+.text h2{font-size:1.5rem;margin:2.5rem 0 .75rem}
+.text p+p{margin-top:1rem}
+.text ul{display:grid;gap:.75rem;padding-left:1.25rem;list-style:disc;color:var(--soft)}
+mark{background:#ffe27a;color:var(--ink)}
+@media(min-width:40rem){.tray{grid-template-columns:repeat(4,1fr)}}
+@media(min-width:60rem){.split{grid-template-columns:5fr 6fr}.split:before{margin-bottom:2.5rem}.rules li,.facts div{grid-template-columns:12.5rem 1fr}}
+@media(max-width:59.99rem){.app .phone{margin-top:1rem}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

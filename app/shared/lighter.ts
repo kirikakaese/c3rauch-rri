@@ -1,0 +1,53 @@
+// The lighter that stands for a person. Drawn as an SVG string so the app and the site script share it.
+// It contains only fixed shapes and numbers, never text from users.
+const COLORS = {
+  red: '#d93a26', blue: '#2f7fd0', yellow: '#f0b429', green: '#2f9a5f', white: '#e6e3db',
+  black: '#33363c', pink: '#ea7ba2', teal: '#1b9494', orange: '#ee7420', violet: '#7f62c4',
+}
+export type Color = keyof typeof COLORS
+const PATTERNS = {
+  plain: '',
+  stripes: '<path fill="#fff" opacity=".85" d="M20 150l60-34v14l-60 34zM20 174l60-34v7l-60 34z"/>',
+  dot: '<circle cx="50" cy="160" r="19" fill="#f4f1e8"/><circle cx="50" cy="160" r="13" fill="none" stroke="#1c1d20" stroke-width="3"/><path d="M50 151v9l6 5" stroke="#1c1d20" stroke-width="3" fill="none" stroke-linecap="round"/>',
+  check: '<path fill="#17181a" d="' + [0, 1, 2, 3].flatMap(y => [0, 1, 2, 3, 4].filter(x => (x + y) % 2).map(x => `M${20 + x * 12} ${140 + y * 12}h12v12h-12z`)).join('') + '"/>',
+  label: '<path fill="#f4f1e8" d="M20 138h60v44H20z"/><path d="M28 150h30M28 159h42M28 168h22" stroke="#1c1d20" stroke-width="3"/>',
+  bolt: '<path d="M56 128l-22 34h14l-6 28 24-37H51z" fill="#fff4cf"/>',
+  heart: '<path d="M50 178c-24-15-22-34-10-34 6 0 9 4 10 8 1-4 4-8 10-8 12 0 14 19-10 34z" fill="#fff"/>',
+  wave: '<path d="M20 160q10-12 20 0t20 0 20 0M20 174q10-12 20 0t20 0 20 0" stroke="#fff" stroke-width="5" fill="none"/>',
+}
+export type Pattern = keyof typeof PATTERNS
+
+export function lighterFor(handle: string): { color: Color; pattern: Pattern } {
+  let h = 2166136261
+  for (const c of handle.toLowerCase()) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  h = (h ^ (h >>> 15)) >>> 0
+  const colors = Object.keys(COLORS) as Color[], patterns = Object.keys(PATTERNS) as Pattern[]
+  return { color: colors[h % colors.length]!, pattern: patterns[Math.floor(h / 97) % patterns.length]! }
+}
+
+const mix = (hex: string, to: number, a: number) =>
+  '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - a) + to * a).toString(16).padStart(2, '0')).join('')
+const gradient = (id: string, attrs: string, stops: [number, string, number?][]) =>
+  `<linearGradient id="${id}" ${attrs}>${stops.map(([o, c, a]) => `<stop offset="${o}" stop-color="${c}"${a === undefined ? '' : ` stop-opacity="${a}"`}/>`).join('')}</linearGradient>`
+
+/** Gradients shared by all lighters on a page. */
+export const lighterDefs = (colors = Object.keys(COLORS) as Color[]) => colors.map(n => {
+  const c = COLORS[n]
+  return gradient(`l-${n}`, 'x2="1"', [[0, mix(c, 0, .5)], [.12, mix(c, 0, .12)], [.5, c], [.82, mix(c, 0, .1)], [1, mix(c, 0, .58)]])
+    + gradient(`e-${n}`, 'x2="1"', [[0, mix(c, 0, .45)], [.2, mix(c, 255, .34)], [.6, mix(c, 255, .22)], [1, mix(c, 0, .45)]])
+}).join('')
+  + gradient('l-metal', 'x2="1"', [[0, '#5b5f66'], [.18, '#e9ebee'], [.34, '#a5a9b0'], [.62, '#d5d8dc'], [1, '#4c5057']])
+  + gradient('l-flame', 'x1="0" y1="1" x2="0" y2="0"', [[0, '#4d8dff', .85], [.16, '#ffb347'], [.55, '#ffd879'], [1, '#ff8a2b', .9]])
+  + '<radialGradient id="l-glow"><stop offset="0" stop-color="#ffb45c" stop-opacity=".55"/><stop offset="1" stop-color="#ffb45c" stop-opacity="0"/></radialGradient>'
+  + '<clipPath id="l-body"><rect x="20" y="92" width="60" height="142" rx="13"/></clipPath>'
+
+export const LIGHTER_BOX = '0 -50 100 290'
+/** `fuel` runs from 0 to 1. A lit lighter means "here now". */
+export function lighterShapes(color: Color, pattern: Pattern, fuel: number, lit: boolean) {
+  const top = Math.round(100 + (1 - Math.max(0, Math.min(1, fuel))) * 122)
+  return (lit ? '<g class="flame"><ellipse cx="40" cy="0" rx="58" ry="50" fill="url(#l-glow)"/><path d="M40 34C24 28 25 8 33-8 38-18 40-28 40-42c9 14 18 26 18 46 0 16-7 27-18 30z" fill="url(#l-flame)"/><path d="M41 32c-7-3-8-14-3-24 5 6 9 12 9 18 0 3-2 5-6 6z" fill="#fff6dc" opacity=".85"/></g>' : '')
+    + '<path d="M34 38h12v14H34z" fill="#8b8f96"/><circle cx="64" cy="42" r="14" fill="#2b2d31"/><circle cx="64" cy="42" r="12.5" fill="none" stroke="#9a9ea5" stroke-width="3" stroke-dasharray="2 2"/><circle cx="64" cy="42" r="5" fill="#74787f"/>'
+    + '<path d="M74 54h11q3 0 3 3v8q0 3-3 3H74z" fill="#1d1e21"/><path d="M26 60q0-10 9-11l26 6q13 3 13 9v32H26z" fill="url(#l-metal)"/><path d="M34 62h10M34 69h10" stroke="#3b3e44" stroke-width="2.6" stroke-linecap="round"/>'
+    + `<g clip-path="url(#l-body)"><path d="M20 92h60v142H20z" fill="url(#e-${color})"/><path d="M20 ${top}h60v140H20z" fill="url(#l-${color})"/><ellipse cx="50" cy="${top}" rx="30" ry="2.6" fill="${mix(COLORS[color], 255, .45)}"/>${PATTERNS[pattern]}`
+    + '<rect x="27" y="98" width="6" height="128" rx="3" fill="#fff" opacity=".34"/><path d="M72 98h2v128h-2z" fill="#fff" opacity=".14"/><path d="M20 224h60v10H20z" opacity=".28"/><path d="M20 92h60v5H20z" opacity=".25"/></g>'
+}

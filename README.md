@@ -4,6 +4,7 @@
 - `app/`: Kippr, the smoking app (Node 24, Hono, SQLite, Preact)
 - `deploy/`: Caddy, systemd, backup, printable QR codes
 - `areas.json`: the designated smoking areas of 40C3, from c3nav
+- `halls.json`: the hall outlines behind the app's map, from c3nav
 - `PROMPT.md`: the specification
 
 ## Put it on a server
@@ -43,4 +44,5 @@ npm test                   # types and API tests
 npm run e2e                # two phones in a real browser, needs Playwright: npm i --no-save playwright
 npm run areas              # compare smoking areas with c3nav, add "-- --write" to save
 npm run qr                 # rebuild the QR sheet after areas change
+npm run site-lighters      # redraw site/img after changing shared/lighter.ts
 ```

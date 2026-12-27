@@ -2,10 +2,11 @@ import { render } from 'preact'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { begin, go, type Ui, UiContext, useLive, useRoute } from './app.ts'
 import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
-import { errorText, lang, setLang, t } from './i18n.ts'
+import { errorText, type Key, lang, setLang, t } from './i18n.ts'
 import { Admin, AlertPage, AreaLanding, Areas, Group, Groups, Invite, MePage, Now, Privacy, ProfileForm } from './pages.tsx'
 import * as push from './push.ts'
-import { Link } from './ui.tsx'
+import { Icon, type IconName } from './icons.tsx'
+import { Defs, Link } from './ui.tsx'
 import './style.css'
 
 type Toast = { text: string; retry?: () => void }
@@ -67,14 +68,15 @@ function App() {
   const waiting = live.state?.alerts.filter(a => !a.mine && !a.myAnswer).length ?? 0
   return <UiContext.Provider value={{ run }}>
     {live.ready && !live.online && <p class="offline" role="status">{t('offline')}</p>}
+    <Defs />
     <main tabIndex={-1}>{page()}</main>
     <footer>
       <Link to="/privacy">{t('privacy')}</Link><a href="/impressum.html">{t('legal')}</a><a href="/datenschutz.html">{t('legal_privacy')}</a>
       {!signedIn && <button class="plain" onClick={() => { setLang(lang === 'de' ? 'en' : 'de'); go(path, true); setToast(null); void begin() }}>{lang === 'de' ? 'English' : 'Deutsch'}</button>}
     </footer>
-    {signedIn && !codes && <nav aria-label="Kippr">{(['now', 'areas', 'alert', 'groups', 'me'] as const).map(k => {
+    {signedIn && !codes && <nav aria-label="Kippr">{([['now', 'flame'], ['areas', 'map'], ['alert', 'alarm'], ['groups', 'users'], ['me', 'user']] as [Key, IconName][]).map(([k, icon]) => {
       const to = k === 'now' ? '/' : '/' + k
-      return <Link to={to} current={k === 'now' ? path === '/' : path.startsWith(to)}>{t(k)}{k === 'alert' && waiting > 0 && <b class="badge">{waiting}</b>}</Link>
+      return <Link to={to} current={k === 'now' ? /^\/(signin|signup)?$/.test(path) : path.startsWith(to)}><Icon name={icon} size={22} /><span>{t(k)}</span>{k === 'alert' && waiting > 0 && <b class="badge">{waiting}</b>}</Link>
     })}</nav>}
     <div class="toasts" role="status" popover="manual" ref={toastBox}>{toast && <div class="toast"><span>{toast.text}</span>{toast.retry
       ? <button onClick={toast.retry}>{t('retry')}</button> : <button class="plain" onClick={() => setToast(null)}>{t('close')}</button>}</div>}</div>
@@ -88,8 +90,7 @@ function Entry({ deep, onCodes }: { deep: boolean; onCodes: (c: string[]) => voi
   if (!deep) return <Welcome />
   if (mode === 'up') return <SignUp onCodes={onCodes} />
   if (mode === 'in') return <SignIn />
-  return <div class="warning"><h1>{t('welcome')}</h1><p>{t('welcome_text')}</p>
-    <div class="two"><button class="primary" onClick={() => setMode('up')}>{t('sign_up')}</button><button onClick={() => setMode('in')}>{t('sign_in')}</button></div></div>
+  return <Welcome onUp={() => setMode('up')} onIn={() => setMode('in')} />
 }
 
 setLang(lang)

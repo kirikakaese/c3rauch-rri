@@ -17,6 +17,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/web-push": "^3.6.4",
+    "lucide-static": "^1.96.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   },
@@ -28,6 +29,7 @@
     "e2e": "vite build && node test/e2e.mjs",
     "areas": "node scripts/areas.ts",
     "keys": "node scripts/keys.ts",
-    "qr": "node scripts/qr-sheet.ts"
+    "qr": "node scripts/qr-sheet.ts",
+    "site-lighters": "node scripts/site-lighters.ts"
   }
 }

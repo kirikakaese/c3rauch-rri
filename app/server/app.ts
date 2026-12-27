@@ -16,7 +16,7 @@ const MAX_GROUPS = 20
 const ALERT_GAP = 5 * MIN
 
 export const CSP = [
-  "default-src 'self'", "img-src 'self' data:", 'frame-src https://40c3.c3nav.de', "object-src 'none'",
+  "default-src 'self'", "img-src 'self' data:", "frame-src 'none'", "object-src 'none'",
   "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
 ].join('; ')
 
