@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { randomUUID } from 'node:crypto'
-import { parseDesign } from '../shared/lighter.ts'
+import { designText, isDrawing, parseDesign } from '../shared/lighter.ts'
 import { ALL_TAGS, ANSWERS, DURATIONS, MAX_TAGS, VISIBILITIES } from '../shared/model.ts'
 import { authRoutes, findSession, leaveGroup } from './auth.ts'
 import { Busy, token } from './crypto.ts'
@@ -305,6 +305,12 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.delete('/admin/reports/:id', c => {
     db.run('DELETE FROM reports WHERE id = ?', c.req.param('id'))
     return c.json({ ok: true })
+  })
+  // Keeps the colours: only the drawing goes.
+  api.delete('/admin/users/:id/drawing', c => {
+    const id = c.req.param('id'), d = parseDesign(db.get('SELECT lighter FROM users WHERE id = ?', id)?.lighter ?? '')
+    if (d && isDrawing(d.art)) db.run('UPDATE users SET lighter = ? WHERE id = ?', designText({ ...d, art: 'plain' }), id)
+    return ok(c)
   })
   api.put('/admin/users/:id', async c => {
     const suspended = oneOf((await body(c)).suspended, [true, false]), id = c.req.param('id')

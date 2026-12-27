@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
+import { isDrawing } from '../shared/lighter.ts'
 import type { Alert, Answer, Person, Profile } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, MAX_TAGS, TAGS } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, minutesLeft, useLive, useNow, useUi } from './app.ts'
@@ -6,7 +7,7 @@ import { areaName, areaWhere, date, type Key, lang, setLang, t, time } from './i
 import { Icon } from './icons.tsx'
 import { num, VenueMap } from './map.tsx'
 import * as push from './push.ts'
-import { AreaSelect, CheckinForm, Choice, Dialog, Field, fuelOf, Lighter, Link, placeOf, ProfileDialog, Qr, Row, Tags, useStored } from './ui.tsx'
+import { AreaSelect, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Lighter, Link, placeOf, ProfileDialog, Qr, Row, Tags, useStored } from './ui.tsx'
 
 const useState$ = () => useLive().state!
 type Open = 'here' | 'soon' | null
@@ -270,7 +271,8 @@ export function Admin() {
     {!d.reports.length && <p class="empty">{t('admin_none')}</p>}
     <ul class="list">{d.reports.map(r => <li>{r.userId && <Lighter of={r} />}<div><h2>{r.handle}</h2><p>{r.reason}</p>{r.bio && <p class="muted">{t('bio')}: {r.bio}</p>}
       <p class="muted">{date(r.createdAt)} {time(r.createdAt)}{r.reporter && ', ' + t('reported_by', { who: r.reporter })}{!r.userId && ', ' + t('account_gone')}</p></div>
-      <div class="end">{r.userId && !r.suspended && <button class="danger" onClick={() => act('PUT', '/users/' + r.userId, { suspended: true })}>{t('suspend')}</button>}
+      <div class="end">{r.userId && isDrawing(designOf(r).art) && <button onClick={() => act('DELETE', `/users/${r.userId}/drawing`)}>{t('remove_drawing')}</button>}
+        {r.userId && !r.suspended && <button class="danger" onClick={() => act('PUT', '/users/' + r.userId, { suspended: true })}>{t('suspend')}</button>}
         <button onClick={() => act('DELETE', '/reports/' + r.id)}>{t('dismiss')}</button></div></li>)}</ul>
     {d.suspended.length > 0 && <section><h2>{t('suspended_people')}</h2><ul class="list">{d.suspended.map(u => <li><b>{u.handle}</b><button onClick={() => act('PUT', '/users/' + u.id, { suspended: false })}>{t('unsuspend')}</button></li>)}</ul></section>}
   </>

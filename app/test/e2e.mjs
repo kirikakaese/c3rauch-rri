@@ -208,6 +208,8 @@ try {
   await c.page.goto(ORIGIN + '/app/admin')
   await c.page.getByText('Took my lighter').waitFor()
   await c.shot('admin')
+  await c.tap('Bild entfernen')
+  await c.page.getByRole('button', { name: 'Bild entfernen' }).waitFor({ state: 'detached' })
   await c.tap('Sperren')
   await c.tap('Entsperren')
   await a.page.getByText('Konto erstellen').first().waitFor({ timeout: 15_000 }) // the live stream signs a suspended person out

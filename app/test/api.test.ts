@@ -248,7 +248,7 @@ test('safety: reports, suspension, admin and origin checks', async () => {
 })
 
 test('own lighters: strictly checked, and seen by everyone who sees the person', async () => {
-  const { user, group, here } = setup(), a = user('a'), b = user('b')
+  const { user, group, here } = setup(['boss']), a = user('a'), b = user('b')
   const drawn = 'blue.gold.' + '0'.repeat(25) + BLANK.slice(25)
   for (const bad of ['blue', 'blue.gold', 'nope.gold.heart', 'blue.gold.toString', 'constructor.gold.heart', 'blue.gold.heart.x', 'blue.gold.012', drawn + '0', drawn.replace('0', '"'), '<svg>', 7])
     assert.equal((await a.do('PUT', '/me/lighter', { lighter: bad })).status, 400, String(bad))
@@ -260,6 +260,14 @@ test('own lighters: strictly checked, and seen by everyone who sees the person',
   await b.do('POST', `/groups/${g.id}/alert`, { area: A, when: 'now' })
   await a.do('PUT', `/alerts/${(await a.state()).alerts[0]!.id}/answer`, { answer: 'coming' })
   assert.equal((await b.state()).alerts[0]!.answers[0]!.lighter, drawn)
+  const boss = user('boss')
+  assert.equal((await b.do('DELETE', '/admin/users/a-id/drawing')).status, 404, 'moderators only')
+  assert.equal((await b.state()).people[0]!.lighter, drawn)
+  assert.equal((await boss.do('DELETE', '/admin/users/a-id/drawing')).status, 200)
+  assert.equal((await b.state()).people[0]!.lighter, 'blue.gold.plain', 'colours stay')
+  assert.equal((await a.do('PUT', '/me/lighter', { lighter: 'red.steel.heart' })).status, 200)
+  await boss.do('DELETE', '/admin/users/a-id/drawing')
+  assert.equal((await a.state()).me.lighter, 'red.steel.heart', 'stickers are not drawings')
   assert.equal((await a.do('PUT', '/me/lighter', { lighter: '' })).status, 200)
   assert.equal((await a.state()).me.lighter, '')
 
