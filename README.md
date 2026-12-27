@@ -9,7 +9,7 @@
 
 ## Put it on a server
 
-You need a Debian server with 1 GB of memory and DNS for `robert-rauch-institut.de` and `www` pointing to it. Fill in the TODOs in `site/impressum.html` and `site/datenschutz.html` first. Run as root:
+You need a Debian server with 1 GB of memory and DNS for `robert-rauch-institut.de` and `www` pointing to it. Run as root:
 
 ```bash
 apt update && apt install -y caddy git curl
@@ -20,6 +20,13 @@ cd /opt/c3rauch-rri/app && npm ci && npm run build
 (umask 077; cat ../deploy/kippr.env.example > /etc/kippr.env; npm run -s keys >> /etc/kippr.env)
 cp ../deploy/Caddyfile /etc/caddy/Caddyfile && cp ../deploy/kippr* /etc/systemd/system/ && rm /etc/systemd/system/kippr.env.example
 systemctl daemon-reload && systemctl enable --now kippr kippr-backup.timer && systemctl reload caddy
+```
+
+Then enter your name, address, email and hosting company. Both files stay on the server and are ignored by git, because the repository is public. Without them the Impressum and Datenschutz pages show an error.
+
+```bash
+cp -r /opt/c3rauch-rri/deploy/angaben.example /opt/c3rauch-rri/site/angaben
+nano /opt/c3rauch-rri/site/angaben/person.html /opt/c3rauch-rri/site/angaben/hoster.html
 ```
 
 If the repository is private, `git clone` asks for a GitHub login or token.

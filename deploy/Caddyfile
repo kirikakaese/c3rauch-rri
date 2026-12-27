@@ -1,4 +1,16 @@
-# No access log on purpose: IP addresses are not stored.
+# No access log on purpose: IP addresses are not stored. Error messages leave out the request,
+# which would hold the visitor's IP address and private invite links.
+{
+	log {
+		format filter {
+			wrap json
+			fields {
+				request delete
+			}
+		}
+	}
+}
+
 robert-rauch-institut.de {
 	encode zstd gzip
 	handle /app/* {
@@ -9,6 +21,9 @@ robert-rauch-institut.de {
 	redir /app /app/ permanent
 	handle {
 		root * /opt/c3rauch-rri/site
+		# Fills in site/angaben/*.html, which exist only on the server.
+		@legal path /impressum.html /datenschutz.html
+		templates @legal
 		file_server
 		header Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 		header X-Content-Type-Options nosniff

@@ -81,6 +81,7 @@ footer nav a{padding:.25rem 0}
 .text{max-width:46rem;padding:3rem 0 5rem}
 .text h1{font-size:clamp(2.25rem,4vw,3rem);margin-bottom:2rem}
 .text h2{font-size:1.5rem;margin:2.5rem 0 .75rem}
+.text h3{font-size:1.0625rem;font-weight:500;margin:1.5rem 0 .25rem}
 .text p+p{margin-top:1rem}
 .text ul{display:grid;gap:.75rem;padding-left:1.25rem;list-style:disc;color:var(--soft)}
 mark{background:#ffe27a;color:var(--ink)}

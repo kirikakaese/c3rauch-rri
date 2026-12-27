@@ -227,6 +227,7 @@ export function ProfileForm() {
     {Object.entries(TAGS).map(([group, tags]) => <fieldset><legend>{t(`t_${group}` as Key)}</legend><div class="chips">{tags.map(x =>
       <label class="pick"><input type="checkbox" checked={p.tags.includes(x)} disabled={p.tags.length >= MAX_TAGS && !p.tags.includes(x)} onChange={() => toggle(x)} /><span>{t(x as Key)}</span></label>)}</div></fieldset>)}
     <p class="hint">{t('flirt_hint')}</p>
+    <p class="hint">{t('profile_consent')}</p>
     <button class="primary">{t('save')}</button>
   </form>
 }
