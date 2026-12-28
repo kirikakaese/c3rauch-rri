@@ -491,6 +491,9 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
   /** Takes everything off the map. Hidden, not erased: statistics still need the names, and it can be undone. */
   api.delete('/admin/spots', c => {
+    // The meetups it ends cannot be brought back, so it is not for every moderator.
+    if (c.get('user').role !== 'admin') throw new Fail(404, 'gone')
+    requireFresh(c)
     for (const p of places(db, cfg.areas)) if (!p.hidden) save(p.slug, 'hidden', [p.name_de, p.name_en, p.where_de, p.where_en, p.x, p.y])
     return ok(c)
   })

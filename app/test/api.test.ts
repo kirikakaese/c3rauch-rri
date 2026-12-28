@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { createHash, createSign, generateKeyPairSync } from 'node:crypto'
 import { test } from 'node:test'
 import * as webpush from 'web-push'
 import { BLANK, designText, lighterFor, lighterShapes, parseDesign } from '../shared/lighter.ts'
@@ -110,6 +111,37 @@ test('passkey account can use a recovery code once, and never loses its last met
   db.run('UPDATE sessions SET fresh_until = 0')
   for (const [m, p] of [['DELETE', '/account/me'], ['POST', '/account/recovery'], ['POST', '/account/passkeys/options'], ['DELETE', '/account/passkeys/k'], ['POST', '/account/password'], ['POST', '/account/totp']] as const)
     assert.equal((await u.do(m, p, m === 'POST' ? {} : undefined)).body.error, 'reauth', p)
+})
+
+test('passkey: a real signature signs in and confirms only its own account', async () => {
+  const { db, call, user } = setup(), ada = user('ada'), eve = user('eve')
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' }), jwk = publicKey.export({ format: 'jwk' })
+  // The public key as the authenticator sends it (COSE, ES256).
+  db.run("INSERT INTO passkeys VALUES ('ZXZl', ?, ?, 0, '[]', 0)", eve.id,
+    Buffer.concat([Buffer.from('a5010203262001215820', 'hex'), Buffer.from(jwk.x!, 'base64url'), Buffer.from('225820', 'hex'), Buffer.from(jwk.y!, 'base64url')]))
+  let counter = 0 // has to grow with every use
+  const sign = (challenge: string, key = privateKey) => {
+    const client = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge, origin: ORIGIN }))
+    const auth = Buffer.concat([createHash('sha256').update('localhost').digest(), Buffer.from([5, 0, 0, 0, ++counter])])
+    const signature = createSign('sha256').update(Buffer.concat([auth, createHash('sha256').update(client).digest()])).sign(key)
+    return { id: 'ZXZl', rawId: 'ZXZl', type: 'public-key', clientExtensionResults: {},
+      response: { clientDataJSON: client.toString('base64url'), authenticatorData: auth.toString('base64url'), signature: signature.toString('base64url') } }
+  }
+  const start = async (cookie: string, path: string) => (await call(cookie, 'POST', path, {})).body
+
+  let s = await start('', '/signin/passkey/options')
+  assert.equal((await call('', 'POST', '/signin/passkey/verify', { flow: s.flow, response: sign(s.options.challenge, generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey) })).status, 401, 'wrong key')
+  s = await start('', '/signin/passkey/options')
+  const signedIn = await call('', 'POST', '/signin/passkey/verify', { flow: s.flow, response: sign(s.options.challenge) })
+  assert.equal((await call(signedIn.cookie, 'GET', '/state')).body.state.me.handle, 'eve')
+
+  db.run('UPDATE sessions SET fresh_until = 0')
+  s = await start(eve.cookie, '/account/reauth/options')
+  assert.equal((await ada.do('POST', '/account/reauth/passkey', { flow: s.flow, response: sign(s.options.challenge) })).status, 401, "another account's passkey")
+  assert.equal((await ada.do('POST', '/account/recovery', {})).body.error, 'reauth')
+  s = await start(eve.cookie, '/account/reauth/options')
+  assert.equal((await eve.do('POST', '/account/reauth/passkey', { flow: s.flow, response: sign(s.options.challenge) })).status, 200)
+  assert.equal((await eve.do('POST', '/account/recovery', {})).body.codes.length, 10)
 })
 
 test('visibility matrix, for the grid and the stream', async () => {
@@ -478,7 +510,7 @@ test('open meetups: joinable by anyone, without names or the group; counted; lea
 })
 
 test('smoking spots: suggest, approve, reject, edit and hide', async () => {
-  const { user, group, here, pushed } = setup(['boss']), boss = user('boss'), a = user('a'), b = user('b')
+  const { db, user, group, here, pushed } = setup(['boss']), boss = user('boss'), a = user('a'), b = user('b')
   const spot = { name: 'Hof', where: 'Hinter Halle B7', note: 'Aschenbecher steht da', x: 300.5, y: 250 }
   for (const bad of [{ ...spot, name: '' }, { ...spot, note: '' }, { ...spot, x: 0 }, { ...spot, y: '250' }, { ...spot, x: null }, { ...spot, y: 9999 }])
     assert.equal((await a.do('POST', '/spots', bad)).status, 400)
@@ -530,6 +562,12 @@ test('smoking spots: suggest, approve, reject, edit and hide', async () => {
   // Everything can go at once. It ends what happens there, keeps suggestions, and can be undone.
   assert.equal((await here(b, 'all')).status, 200)
   assert.equal((await b.do('DELETE', '/admin/spots')).status, 404)
+  db.run("UPDATE users SET role = 'mod' WHERE id = ?", b.id)
+  assert.equal((await b.do('DELETE', '/admin/spots')).status, 404, 'admins only')
+  db.run("UPDATE users SET role = '' WHERE id = ?", b.id)
+  db.run('UPDATE sessions SET fresh_until = 0 WHERE user_id = ?', boss.id)
+  assert.equal((await boss.do('DELETE', '/admin/spots')).body.error, 'reauth')
+  db.run('UPDATE sessions SET fresh_until = ? WHERE user_id = ?', Date.now() + 60_000, boss.id)
   await b.do('POST', '/spots', { name: 'Rampe', where: 'Hinter B4', note: 'Aschenbecher', x: 300, y: 300 })
   const pending = async () => (await list()).filter(s => s.status === 'pending').length, waiting = await pending()
   assert.ok(waiting > 0)
