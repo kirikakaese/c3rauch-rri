@@ -4,6 +4,7 @@
 - `app/`: Kippr, the smoking app (Node 24, Hono, SQLite, Preact)
 - `deploy/`: Caddy, systemd, backup, printable QR codes
 - `areas.json`: the designated smoking areas of 40C3, from c3nav
+- `app/client/40c3/`: logo, icons and fonts for the printed posters, from the [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/) (design CC0, font licences next to the fonts)
 - `halls.json`: the labels on the app's map, from c3nav. The drawing itself is `app/client/map.svg`; `npm run areas -- --write` refreshes both
 - `PROMPT.md`: the specification
 
@@ -34,7 +35,7 @@ If the repository is private, `git clone` asks for a GitHub login or token.
 Then:
 
 1. Save a copy of `/etc/kippr.env` somewhere safe. Without `KIPPR_KEY`, nobody can use 2FA any more.
-2. Create your account in the app, add its nickname to `KIPPR_ADMINS` in `/etc/kippr.env`, run `systemctl restart kippr`. Moderation then appears under "Ich".
+2. Create your account in the app, add its nickname to `KIPPR_ADMINS` in `/etc/kippr.env`, run `systemctl restart kippr`. Moderation then appears under "Ich". There you can make others moderators; only accounts in `KIPPR_ADMINS` can.
 3. Print `deploy/qr-sheet.html` from a browser. Ask the organisers before hanging anything up.
 
 Update: `git pull && npm ci && npm run build && systemctl restart kippr` in `/opt/c3rauch-rri/app`.

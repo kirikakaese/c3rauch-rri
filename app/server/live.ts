@@ -16,7 +16,7 @@ export function live(db: Db, cfg: Config) {
       'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.suspended = 0', c.sessionId, Date.now())
     if (!user) return c.close()
     if (c.busy) return // a slow phone skips updates and catches up on the next full round
-    const json = JSON.stringify(state(db, user, shared, cfg.admins))
+    const json = JSON.stringify(state(db, user, shared))
     if (json === c.last) return
     c.last = json
     c.busy = true

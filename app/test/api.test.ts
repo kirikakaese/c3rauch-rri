@@ -30,7 +30,7 @@ function setup(admins: string[] = [], wrappedAt = 0) {
     return { status: r.status, cookie: r.headers.get('set-cookie')?.split(';')[0] ?? '', body: await r.json() as any }
   }
   const user = (handle: string) => {
-    db.run('INSERT INTO users (id, handle, adult_confirmed, created_at) VALUES (?,?,1,0)', handle + '-id', handle)
+    db.run('INSERT INTO users (id, handle, role, adult_confirmed, created_at) VALUES (?,?,?,1,0)', handle + '-id', handle, admins.includes(handle) ? 'admin' : '')
     const cookie = 'kippr=' + createSession(db, handle + '-id', 'test')
     return {
       id: handle + '-id', cookie,
@@ -372,6 +372,46 @@ test('meetups: announced, answered by the group, reminded once, cancelled', asyn
   assert.equal((await a.state()).alerts.length, 0, 'plans leave with the planner')
 })
 
+test('splash: welcome once, then every update once, not for people who joined later', async () => {
+  const { user, db } = setup(['boss']), boss = user('boss'), a = user('a')
+  const post = (version?: string) => boss.do('POST', '/admin/news', { title: 'Neu', body: 'x', push: false, version })
+  assert.equal((await a.state()).splash, 'welcome')
+  await a.do('PUT', '/splash/seen', { id: '' })
+  assert.equal((await a.state()).splash, null)
+  db.run('UPDATE users SET splash_seen = 1, created_at = 1')
+  await post()
+  assert.equal((await a.state()).splash, null, 'a normal post is only in the feed')
+  assert.equal((await post('x'.repeat(13))).status, 400)
+  await post('v1.4')
+  const first = (await a.state()).splash as { id: string; version: string }
+  assert.equal(first.version, '1.4')
+  assert.equal((await a.do('GET', '/news')).body[0].version, '1.4')
+  db.run('UPDATE notices SET created_at = created_at - 1000')
+  await post('1.5')
+  await a.do('PUT', '/splash/seen', { id: first.id })
+  assert.equal(((await a.state()).splash as { version: string }).version, '1.5', 'closing the old one does not hide the newer one')
+  db.run("UPDATE users SET splash_seen = 0, created_at = ? WHERE handle = 'a'", Date.now() + 1000)
+  assert.equal((await a.state()).splash, 'welcome')
+})
+test('moderators: only the owner appoints them, and they cannot touch each other or the owner', async () => {
+  const { user, db, here } = setup(['boss']), boss = user('boss'), a = user('a'), b = user('b')
+  const put = (u: typeof a, handle: string, on = true) => u.do('PUT', '/admin/mods', { handle, on })
+  assert.equal((await put(a, 'a')).status, 404)
+  assert.equal((await put(boss, 'nobody')).body.error, 'no_person')
+  assert.equal((await put(boss, 'A')).status, 200, 'upper and lower case do not matter')
+  await put(boss, 'b')
+  assert.deepEqual([(await a.state()).me.role, (await boss.state()).me.role], ['mod', 'admin'])
+  await here(boss)
+  assert.deepEqual((await user('c').state()).people.map(p => [p.handle, p.role]), [['boss', 'admin']], 'everyone sees the role')
+  assert.equal((await a.do('GET', '/admin/reports')).status, 200)
+  assert.equal((await a.do('GET', '/admin/mods')).status, 404)
+  assert.equal((await put(a, 'b', false)).status, 404)
+  for (const u of [b, boss]) assert.equal((await a.do('PUT', '/admin/users/' + u.id, { suspended: true })).body.error, 'is_mod')
+  await put(boss, 'a', false)
+  assert.equal((await a.do('GET', '/admin/reports')).status, 404)
+  db.run('UPDATE sessions SET fresh_until = 0')
+  assert.equal((await put(boss, 'a')).body.error, 'reauth')
+})
 test('news: posts for everyone by moderators, own messages, unread count', async () => {
   const { user, group, db, here } = setup(['boss']), boss = user('boss'), a = user('a'), b = user('b'), c = user('c')
   assert.equal((await a.do('POST', '/admin/news', { title: 'x', body: '', push: false })).status, 404, 'moderators only')
@@ -486,6 +526,19 @@ test('smoking spots: suggest, approve, reject, edit and hide', async () => {
   await boss.do('DELETE', '/admin/spots/' + A)
   assert.equal((await b.state()).areas.find(p => p.slug === A)!.x, areas[0].x)
   assert.equal((await boss.do('DELETE', '/admin/spots/spot-2')).status, 404)
-  for (const s of (await list()).filter(s => s.status === 'live').slice(1)) assert.equal((await boss.do('PUT', '/admin/spots/' + s.slug, { ...edit, status: 'hidden' })).status, 200)
-  assert.equal((await boss.do('PUT', '/admin/spots/' + A, { ...edit, status: 'hidden' })).body.error, 'last_area')
+
+  // Everything can go at once. It ends what happens there, keeps suggestions, and can be undone.
+  assert.equal((await here(b, 'all')).status, 200)
+  assert.equal((await b.do('DELETE', '/admin/spots')).status, 404)
+  await b.do('POST', '/spots', { name: 'Rampe', where: 'Hinter B4', note: 'Aschenbecher', x: 300, y: 300 })
+  const pending = async () => (await list()).filter(s => s.status === 'pending').length, waiting = await pending()
+  assert.ok(waiting > 0)
+  assert.equal((await boss.do('DELETE', '/admin/spots')).status, 200)
+  const empty = await b.state()
+  assert.ok(empty.areas.length > 0 && empty.areas.every(p => p.hidden), 'names stay for the statistics')
+  assert.equal(empty.checkin, null)
+  assert.equal((await here(b, 'all')).body.error, 'bad_area')
+  assert.equal(await pending(), waiting)
+  await boss.do('DELETE', '/admin/spots/' + A)
+  assert.equal((await here(b, 'all')).status, 200)
 })

@@ -73,6 +73,10 @@ The home screen: a grid of people who are checked in and visible to you, with ha
 
 - Block and report from every profile. A block hides both people from each other in the grid, alerts, answers and groups' member lists.
 - Reports go to a protected admin page: suspend, reinstate, dismiss. Admins cannot see check-in visibility choices or group contents. Admin accounts are named in server configuration.
+- Two roles. **Admin** (named in the server's `KIPPR_ADMINS`) can do everything and alone appoints or removes moderators in the app. **Mod** handles reports, the map, posts and QR posters, but cannot suspend other moderators or the admin. Both carry a tag next to their name that everyone sees.
+- A post with a version number is an update: marked in the feed and the push, and shown to everyone once as a full-screen splash. New accounts see a welcome splash once.
+- Moderators can print or save as PDF A4 posters with QR codes, one to sign up and one per area to check in, in the 40C3 design. They say that this is not a CCC service.
+- Moderators can take every area off the map at once and bring official ones back. The app works with no areas at all.
 
 ### Pages
 

@@ -1,10 +1,10 @@
 // Everything one person may see about others is decided here, for the API and the live stream alike.
-import type { AdminPlace, Alert, Area, Board, Me, Meets, Notice, Person, Place, Profile, Ranked, Smokes, State, Wrapped } from '../shared/model.ts'
+import type { AdminPlace, Alert, Area, Board, Me, Meets, Notice, Person, Place, Profile, Ranked, Smokes, Splash, State, Wrapped } from '../shared/model.ts'
 import { EVENT_DAYS } from '../shared/model.ts'
 import type { Db, Row } from './db.ts'
 
 export const ALERT_SHOWN = 30 * 60_000
-const FIELDS = 'u.id, u.handle, u.pronouns, u.bio, u.dect, u.tags, u.lighter'
+const FIELDS = 'u.id, u.handle, u.pronouns, u.bio, u.dect, u.tags, u.lighter, u.role'
 
 /** SQL condition: `u` is active and neither side has blocked the other. Binds the viewer twice. */
 export const REACHABLE = `u.suspended = 0
@@ -20,7 +20,7 @@ const VISIBLE = `FROM checkins c JOIN users u ON u.id = c.user_id
 
 export function profile(r: Row, viewerFlirts: boolean): Profile {
   const tags = (JSON.parse(r.tags) as string[]).filter(t => t !== 'flirt' || viewerFlirts)
-  return { id: r.id, handle: r.handle, pronouns: r.pronouns, bio: r.bio, dect: r.dect, tags, lighter: r.lighter }
+  return { id: r.id, handle: r.handle, pronouns: r.pronouns, bio: r.bio, dect: r.dect, tags, lighter: r.lighter, role: r.role }
 }
 
 export const flirts = (user: Row) => (JSON.parse(user.tags) as string[]).includes('flirt')
@@ -139,9 +139,13 @@ export const unread = (db: Db, me: Row, now: number) =>
 export const news = (db: Db, me: Row, now = Date.now()): Notice[] => db.all(
   `SELECT n.* ${NEWS} ORDER BY n.created_at DESC LIMIT 100`, me.id, now, me.id, me.id,
 ).map(n => ({ id: n.id, team: !n.user_id, title: n.title, body: n.body, url: n.url, createdAt: n.created_at,
-  unread: n.created_at > seenUntil(me) }))
+  unread: n.created_at > seenUntil(me), version: n.version }))
+export const splash = (db: Db, me: Row): Splash => {
+  const n = db.get("SELECT id, version, title, body FROM notices WHERE version <> '' AND created_at > ? ORDER BY created_at DESC LIMIT 1", Math.max(me.splash_seen, me.created_at))
+  return n ? { id: n.id, version: n.version, title: n.title, body: n.body } : me.splash_seen ? null : 'welcome'
+}
 
-export function state(db: Db, me: Row, shared: ReturnType<typeof common>, admins: Set<string>): State {
+export function state(db: Db, me: Row, shared: ReturnType<typeof common>): State {
   const now = Date.now(), v = me.id as string, f = flirts(me)
   const mine = new Set(JSON.parse(me.tags) as string[])
   const own = db.get('SELECT * FROM checkins WHERE user_id = ? AND expires_at > ?', v, now)
@@ -187,8 +191,8 @@ export function state(db: Db, me: Row, shared: ReturnType<typeof common>, admins
   ).map(r => toAlert(r, false))
 
   return {
-    unread: unread(db, me, now),
-    me: toMe(me, admins),
+    splash: splash(db, me), unread: unread(db, me, now),
+    me: toMe(me),
     checkin: own ? { id: own.id, area: own.area, kind: own.kind, visibility: own.visibility, expiresAt: own.expires_at } : null,
     ...shared, people, alerts, nearby,
     pings: own ? db.all(
@@ -201,7 +205,7 @@ export function state(db: Db, me: Row, shared: ReturnType<typeof common>, admins
   }
 }
 
-export const toMe = (u: Row, admins: Set<string>): Me => ({
+export const toMe = (u: Row): Me => ({
   ...profile(u, true), lang: u.lang, quietUntil: u.quiet_until, lastVisibility: u.last_visibility,
-  isAdmin: admins.has(u.handle.toLowerCase()), hasPassword: u.password_hash !== null,
+  hasPassword: u.password_hash !== null,
 })

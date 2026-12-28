@@ -67,6 +67,7 @@ export function MapEditor() {
       {list(t('ed_pending'), all.filter(a => a.status === 'pending'))}
       {list(t('ed_live'), all.filter(a => a.status === 'live'))}
       {list(t('ed_hidden'), all.filter(a => a.status === 'hidden'))}
+      {all.some(a => a.status === 'live') && <button class="wide danger" onClick={() => confirm(t('ed_clear_confirm')) && void run(async () => { await api('DELETE', '/admin/spots'); await load() }, t('ed_hidden_done'))}>{t('ed_clear')}</button>}
       {open !== null && <Editor key={open} place={all.find(a => a.slug === open)} others={all.filter(a => a.slug !== open)} onClose={() => setOpen(null)} onChange={load} />}
     </>}
   </>

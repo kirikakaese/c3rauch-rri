@@ -1,14 +1,16 @@
 import { render } from 'preact'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import type { Splash } from '../shared/model.ts'
 import { begin, go, type Ui, UiContext, useLive, useRoute } from './app.ts'
 import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
 import { LighterForm } from './designer.tsx'
 import { errorText, type Key, lang, setLang, t } from './i18n.ts'
 import { Admin, AlertPage, AreaLanding, Areas, Group, Groups, Invite, MePage, News, Now, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
+import { QrSheets } from './posters.tsx'
 import { MapEditor } from './spots.tsx'
 import * as push from './push.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { Defs, Link } from './ui.tsx'
+import { Defs, Link, SplashScreen } from './ui.tsx'
 import './style.css'
 
 type Toast = { text: string; retry?: () => void }
@@ -41,6 +43,11 @@ function App() {
 
   const signedIn = !!live.state
   useEffect(() => { if (signedIn && push.enabled()) void push.subscribe().catch(() => {}) }, [signedIn])
+  // Only when the home screen opens, so it never covers what someone is doing.
+  const [splash, setSplash] = useState<Splash>(null)
+  // Also when an update arrives while the app is open: installed apps are rarely reloaded.
+  const due = live.state?.splash ?? null, dueId = due && (due === 'welcome' ? due : due.id)
+  useEffect(() => { if (signedIn && !codes && /^\/(signin|signup)?$/.test(path)) setSplash(due) }, [signedIn, codes, path, dueId])
   useEffect(() => { document.title = 'Kippr'; document.querySelector('main')?.focus({ preventScroll: true }) }, [path])
 
   const page = () => {
@@ -68,8 +75,9 @@ function App() {
     if (path === '/me/edit') return <ProfileForm />
     if (path === '/me/lighter') return <LighterForm />
     if (path === '/me/security') return <Security />
-    if (path === '/admin' && live.state.me.isAdmin) return <Admin />
-    if (path === '/admin/map' && live.state.me.isAdmin) return <MapEditor />
+    if (path === '/admin' && live.state.me.role) return <Admin />
+    if (path === '/admin/qr' && live.state.me.role) return <QrSheets />
+    if (path === '/admin/map' && live.state.me.role) return <MapEditor />
     return <><h1>{t('not_found')}</h1><Link to="/">{t('now')}</Link></>
   }
   const waiting = live.state?.alerts.filter(a => !a.mine && !a.myAnswer).length ?? 0
@@ -87,6 +95,7 @@ function App() {
     })}</nav>}
     <div class="toasts" role="status" popover="manual" ref={toastBox}>{toast && <div class="toast"><span>{toast.text}</span>{toast.retry
       ? <button onClick={toast.retry}>{t('retry')}</button> : <button class="plain" onClick={() => setToast(null)}>{t('close')}</button>}</div>}</div>
+    {splash && live.state && <SplashScreen splash={splash} onClose={() => setSplash(null)} />}
     {reauth && live.state && <Reauth onDone={reauth} onClose={() => setReauth(null)} />}
   </UiContext.Provider>
 }

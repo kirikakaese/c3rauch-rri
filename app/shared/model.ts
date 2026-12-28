@@ -28,13 +28,15 @@ export type Place = Pick<Area, 'slug' | 'name_de' | 'name_en' | 'where_de' | 'wh
   /** Taken off the map. Still listed, so that old meetups and totals keep a name. */ hidden?: boolean
 }
 export type AdminPlace = Place & { status: 'live' | 'hidden' | 'pending'; note: string; handle: string | null; createdAt: number; changed: boolean }
+/** Shown to everyone next to the name. Admins are named in the server's settings, moderators are appointed by them. */
+export type Role = 'admin' | 'mod' | ''
 export type Profile = {
   id: string; handle: string; pronouns: string; bio: string; dect: string; tags: string[]
   /** Own lighter design, or empty for the one generated from the nickname. */
-  lighter: string
+  lighter: string; role: Role
 }
 export type Me = Profile & {
-  lang: string; quietUntil: number; lastVisibility: Visibility; isAdmin: boolean; hasPassword: boolean
+  lang: string; quietUntil: number; lastVisibility: Visibility; hasPassword: boolean
 }
 /** `all` is what everybody counted together, null while fewer than 3 people did. */
 /** Meetups count once they start and somebody else is coming. `most` is the largest round. */
@@ -58,9 +60,11 @@ export type Alert = {
 export type Ranked = Profile & { n: number; rank: number; me: boolean }
 export type Board = { on: boolean; meets: Ranked[]; smokes: Ranked[] }
 /** `team` marks a post from the moderators to everyone. */
-export type Notice = { id: string; team: boolean; title: string; body: string; url: string; createdAt: number; unread: boolean }
+export type Notice = { id: string; team: boolean; title: string; body: string; url: string; createdAt: number; unread: boolean; version: string }
+/** Shown large once when the app opens: an update the person has not seen, or the welcome if they never saw either. */
+export type Splash = Pick<Notice, 'id' | 'version' | 'title' | 'body'> | 'welcome' | null
 export type State = {
-  unread: number; nearby: Alert[]; areas: Place[]
+  unread: number; nearby: Alert[]; areas: Place[]; splash: Splash
   me: Me; checkin: Checkin | null
   /** 0, "1-2" for small counts so nobody is exposed, or the exact number. */
   counts: Record<string, number | '1-2'>

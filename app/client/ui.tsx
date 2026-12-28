@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
 import { LIGHTER_BOX, lighterDefs, lighterFor, lighterShapes, parseDesign } from '../shared/lighter.ts'
-import type { Profile, Visibility } from '../shared/model.ts'
+import type { Profile, Role, Splash, Visibility } from '../shared/model.ts'
 import { DURATIONS, VISIBILITIES } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, useLive, useUi } from './app.ts'
 import { areaName, areaWhere, type Key, t } from './i18n.ts'
@@ -25,6 +25,7 @@ export const designOf = (p: Owner) => parseDesign(p.lighter ?? '') ?? lighterFor
 export function Lighter({ of, fuel = .75, lit = false }: { of: Owner; fuel?: number; lit?: boolean }) {
   return <svg class={lit ? 'lighter lit' : 'lighter'} viewBox={LIGHTER_BOX} aria-hidden="true" dangerouslySetInnerHTML={{ __html: lighterShapes(designOf(of), fuel, lit) }} />
 }
+export const RoleTag = ({ of }: { of: { role?: Role } }) => of.role ? <i class={`role ${of.role}`}>{of.role === 'admin' ? 'Admin' : 'Mod'}</i> : null
 /** Fuel shows the time left; 40 minutes is a full tank. */
 export const fuelOf = (c: { kind: string; expiresAt: number }, now: number) => (c.kind === 'soon' ? 1 : (c.expiresAt - now) / (40 * 60_000))
 
@@ -45,6 +46,22 @@ export function Dialog(p: { title: string; onClose: () => void; children: Compon
     <div class="sheet">
       <header><h2 id={id}>{p.title}</h2><button type="button" class="round" aria-label={t('close')} onClick={() => ref.current!.close()}><Icon name="x" size={20} /></button></header>
       {p.children}
+    </div>
+  </dialog>
+}
+
+/** The welcome for new people, and later each update with its patch notes. */
+export function SplashScreen({ splash, onClose }: { splash: NonNullable<Splash>; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null), id = useId(), { run } = useUi(), me = useLive().state!.me, update = splash === 'welcome' ? null : splash
+  useEffect(() => { ref.current!.showModal() }, [])
+  return <dialog ref={ref} class="splash" aria-labelledby={id} onClose={() => { onClose(); void run(() => api('PUT', '/splash/seen', { id: update?.id ?? '' })) }}>
+    <div>
+      <Lighter of={me} fuel={1} lit />
+      {update && <b class="version">v{update.version}</b>}
+      <h1 id={id}>{update ? update.title : t('splash_title')}</h1>
+      {update ? update.body && <p class="notes" tabIndex={0}>{update.body}</p>
+        : <ul>{([['map', 'splash_1'], ['alarm', 'splash_2'], ['users', 'splash_3']] as [IconName, Key][]).map(([icon, k]) => <li key={k}><Icon name={icon} size={22} /><span>{t(k)}</span></li>)}</ul>}
+      <button class="primary" autofocus onClick={() => ref.current!.close()}>{t(update ? 'splash_ok' : 'splash_go')}</button>
     </div>
   </dialog>
 }
@@ -71,6 +88,13 @@ export function useStored(key: string, fallback: string, allowed: string[]) {
   return [v, (n: string) => { localStorage.setItem(key, n); set(n) }] as const
 }
 
+/** The area picked last, or the first one if that is gone. Empty while there are none. */
+export function useArea() {
+  const [v, set] = useStored('area', '', areas.map(a => a.slug))
+  return [areas.some(a => a.slug === v) ? v : areas[0]?.slug ?? '', set] as const
+}
+export const NoAreas = () => <p class="empty">{t('no_areas')}</p>
+
 /** A settings line: icon, label, optional value. Becomes a button, a link or a switch. */
 export function Row(p: { icon: IconName; label: string; value?: string; to?: string; href?: string; onClick?: () => void; on?: boolean; danger?: boolean }) {
   const inner = <><Icon name={p.icon} /><span><b>{p.label}</b>{p.value && <small>{p.value}</small>}</span>{p.on === undefined ? <Icon name="next" /> : <i class="switch" />}</>
@@ -81,12 +105,13 @@ export function Row(p: { icon: IconName; label: string; value?: string; to?: str
 
 export function CheckinForm({ area, kind, onDone }: { area?: string; kind: 'here' | 'soon'; onDone: () => void }) {
   const { state } = useLive(), { run } = useUi()
-  const [stored, setArea] = useStored('area', areas[0]!.slug, areas.map(a => a.slug))
+  const [stored, setArea] = useArea()
   const [picked, setPicked] = useState(area)
   const [minutes, setMinutes] = useState<number>(20)
   const [visibility, setVisibility] = useState<Visibility>(state!.checkin?.visibility ?? state!.me.lastVisibility)
   const [busy, setBusy] = useState(false)
   const slug = picked ?? stored, pick = (v: string) => { setPicked(v); setArea(v) }
+  if (!areas.length) return <NoAreas />
   return <form onSubmit={async e => {
     e.preventDefault()
     setBusy(true)
@@ -109,6 +134,7 @@ export function ProfileDialog({ p, where, fuel, lit, action, onClose }: { p: Pro
   const [reporting, setReporting] = useState(false), [reason, setReason] = useState('')
   return <Dialog title={p.handle} onClose={onClose}>
     <div class="who"><Lighter of={p} fuel={fuel} lit={lit} /><div>
+      <RoleTag of={p} />
       {p.pronouns && <p>{p.pronouns}</p>}{where && <p>{where}</p>}{p.dect && <p>DECT <a class="mono" href={'tel:' + p.dect}>{p.dect}</a></p>}
     </div></div>
     {p.bio && <p class="bio">{p.bio}</p>}

@@ -98,6 +98,11 @@ export function openDb(path: string) {
   add('users', 'lighter', "TEXT NOT NULL DEFAULT ''")
   add('users', 'wrapped', 'INTEGER NOT NULL DEFAULT 0')
   add('users', 'news_seen', 'INTEGER NOT NULL DEFAULT 0')
+  // 'admin' follows KIPPR_ADMINS at every start, 'mod' is given by an admin in the app.
+  add('users', 'role', "TEXT NOT NULL DEFAULT ''")
+  add('users', 'splash_seen', 'INTEGER NOT NULL DEFAULT 0')
+  // Only on posts about an update. Those are shown large once.
+  add('notices', 'version', "TEXT NOT NULL DEFAULT ''")
   add('users', 'board', 'INTEGER NOT NULL DEFAULT 0')
   // 0 = alert, 1 = meetup still to be announced shortly before, 2 = announced, 3 = started and counted.
   add('alerts', 'planned', 'INTEGER NOT NULL DEFAULT 0')

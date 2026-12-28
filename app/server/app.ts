@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { randomUUID } from 'node:crypto'
 import { designText, isDrawing, parseDesign } from '../shared/lighter.ts'
 import { ALL_TAGS, ANSWERS, DURATIONS, MAP, MAX_TAGS, VISIBILITIES } from '../shared/model.ts'
-import { authRoutes, findSession, leaveGroup } from './auth.ts'
+import { authRoutes, findSession, leaveGroup, requireFresh } from './auth.ts'
 import { Busy, token } from './crypto.ts'
 import { ALERT_KEEP, type Db, type Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
@@ -22,6 +22,11 @@ export const CSP = [
 ].join('; ')
 
 export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg })) {
+  // Sign-up refuses these names, so an admin account always exists before the start that promotes it.
+  for (const u of db.all('SELECT id, handle, role FROM users')) {
+    const role = cfg.admins.has(u.handle.toLowerCase()) ? 'admin' : u.role === 'admin' ? '' : u.role
+    if (role !== u.role) db.run('UPDATE users SET role = ? WHERE id = ?', role, u.id)
+  }
   const stream = live(db, cfg)
   const deps: Deps = { db, cfg, limit: limiter(), changed: stream.changed }
   const { limit, changed } = deps
@@ -73,14 +78,14 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       const r = db.get('SELECT * FROM users WHERE id = ?', id)
       if (!r) continue
       const m = message(r)
-      db.run('INSERT INTO notices VALUES (?,?,?,?,?,?,?,?)', randomUUID(), id, from, m.title, m.body, m.url, now, now + keep)
+      db.run("INSERT INTO notices VALUES (?,?,?,?,?,?,?,?,'')", randomUUID(), id, from, m.title, m.body, m.url, now, now + keep)
     }
     void push(ids, message).catch(e => console.error('push', e))
   }
   const reachable = (viewer: string, id: string) => db.get(`SELECT 1 FROM users u WHERE ${REACHABLE} AND u.id = ?`, viewer, viewer, id)
   const ok = (c: Ctx) => { changed(); return c.json({ ok: true }) }
 
-  api.get('/state', c => c.json({ now: Date.now(), state: state(db, c.get('user'), common(db, cfg.areas), cfg.admins) }))
+  api.get('/state', c => c.json({ now: Date.now(), state: state(db, c.get('user'), common(db, cfg.areas)) }))
   api.get('/stream', stream.handle)
 
   api.put('/me', async c => {
@@ -109,6 +114,12 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return ok(c)
   })
 
+  api.put('/splash/seen', async c => {
+    // Up to the update that was on screen: a newer one still shows.
+    const seen = db.get('SELECT created_at FROM notices WHERE id = ? AND user_id IS NULL', text((await body(c)).id, 40))?.created_at ?? Date.now()
+    db.run('UPDATE users SET splash_seen = max(splash_seen, ?) WHERE id = ?', seen, c.get('user').id)
+    return ok(c)
+  })
   api.get('/news', c => c.json(news(db, c.get('user'))))
   api.put('/news/seen', c => {
     db.run('UPDATE users SET news_seen = ? WHERE id = ?', Date.now(), c.get('user').id)
@@ -408,7 +419,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (db.get('SELECT count(*) n FROM spots WHERE user_id = ?', u.id)!.n >= 3) throw new Fail(409, 'too_many_spots')
     limit('spot:' + u.id, 10, 60)
     db.run("INSERT INTO spots VALUES (?,'pending',?,?,?,?,?,?,?,?,?)", randomUUID(), name, name, where, where, ...at, note, u.id, Date.now())
-    const mods = db.all('SELECT id, handle FROM users WHERE suspended = 0').filter(m => m.id !== u.id && cfg.admins.has(m.handle.toLowerCase())).map(m => m.id as string)
+    const mods = db.all("SELECT id FROM users WHERE suspended = 0 AND role <> '' AND id <> ?", u.id).map(m => m.id as string)
     notify(null, mods, r => ({
       title: r.lang === 'en' ? 'New smoking spot to check' : 'Neuer Raucherplatz zum Prüfen', body: `${u.handle}: ${name}, ${where}`, url: '/app/admin/map', tag: 'spots',
     }), WEEK)
@@ -416,8 +427,23 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
 
   api.use('/admin/*', async (c, next) => {
-    if (!cfg.admins.has(c.get('user').handle.toLowerCase())) throw new Fail(404, 'gone')
+    if (!c.get('user').role) throw new Fail(404, 'gone')
     await next()
+  })
+  api.use('/admin/mods', async (c, next) => {
+    if (c.get('user').role !== 'admin') throw new Fail(404, 'gone')
+    await next()
+  })
+  api.get('/admin/mods', c => c.json(db.all("SELECT id, handle FROM users WHERE role = 'mod' ORDER BY handle")))
+  api.put('/admin/mods', async c => {
+    requireFresh(c)
+    const b = await body(c), on = oneOf(b.on, [true, false]), u = db.get('SELECT * FROM users WHERE handle = ?', text(b.handle, 40, 1))
+    if (!u || (on && u.suspended)) throw new Fail(404, 'no_person')
+    if (u.role === 'admin') throw new Fail(400, 'bad_request')
+    if (db.run('UPDATE users SET role = ? WHERE id = ? AND role <> ?', on ? 'mod' : '', u.id, on ? 'mod' : '') && on) notify(null, [u.id], r => r.lang === 'en'
+      ? { title: 'You are a moderator now', body: 'You find reports and the map editor under Me, Moderation.', url: '/app/admin', tag: 'moderation' }
+      : { title: 'Du bist jetzt in der Moderation', body: 'Meldungen und den Karteneditor findest du unter Ich, Moderation.', url: '/app/admin', tag: 'moderation' }, WEEK)
+    return ok(c)
   })
   api.get('/admin/reports', c => c.json({
     reports: db.all(`SELECT r.id, r.user_id AS userId, r.handle, r.reason, r.created_at AS createdAt, u.bio, u.pronouns, u.lighter, u.suspended, x.handle AS reporter
@@ -435,6 +461,17 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     db.run("INSERT INTO spots VALUES (?,'live',?,?,?,?,?,?,'',NULL,?)", nextSpot(), ...fields(await body(c)), Date.now())
     return ok(c)
   })
+  const save = (slug: string, status: string, f: ReturnType<typeof fields>) => {
+    if (status === 'hidden') {
+      // Nobody may be sent to a closed spot, so its check-ins, alerts and meetups end with it. Announced first, while the name still shows.
+      for (const plan of db.all('SELECT * FROM alerts WHERE area = ? AND planned AND starts_at > ?', slug, Date.now()))
+        notify(null, [plan.sender_id, ...coming(plan)], meet(plan, en => en ? 'Meetup cancelled: spot closed' : 'Treffen fällt aus: Platz geschlossen'))
+      db.run('DELETE FROM alerts WHERE area = ?', slug)
+      db.run('DELETE FROM checkins WHERE area = ?', slug)
+    }
+    db.run(`INSERT INTO spots VALUES (?,?,?,?,?,?,?,?,'',NULL,?) ON CONFLICT DO UPDATE SET status = excluded.status, name_de = excluded.name_de,
+      name_en = excluded.name_en, where_de = excluded.where_de, where_en = excluded.where_en, x = excluded.x, y = excluded.y`, slug, status, ...f, Date.now())
+  }
   api.put('/admin/spots/:slug', async c => {
     const b = await body(c), f = fields(b), status = oneOf(b.status, ['live', 'hidden']), slug = c.req.param('slug')
     const old = db.get('SELECT * FROM spots WHERE slug = ?', slug)
@@ -449,16 +486,12 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       }), WEEK)
       return ok(c)
     }
-    if (status === 'hidden' && !places(db, cfg.areas).some(p => !p.hidden && p.slug !== slug)) throw new Fail(409, 'last_area')
-    if (status === 'hidden') {
-      // Nobody may be sent to a closed spot, so its check-ins, alerts and meetups end with it. Announced first, while the name still shows.
-      for (const plan of db.all('SELECT * FROM alerts WHERE area = ? AND planned AND starts_at > ?', slug, Date.now()))
-        notify(null, [plan.sender_id, ...coming(plan)], meet(plan, en => en ? 'Meetup cancelled: spot closed' : 'Treffen fällt aus: Platz geschlossen'))
-      db.run('DELETE FROM alerts WHERE area = ?', slug)
-      db.run('DELETE FROM checkins WHERE area = ?', slug)
-    }
-    db.run(`INSERT INTO spots VALUES (?,?,?,?,?,?,?,?,'',NULL,?) ON CONFLICT DO UPDATE SET status = excluded.status, name_de = excluded.name_de,
-      name_en = excluded.name_en, where_de = excluded.where_de, where_en = excluded.where_en, x = excluded.x, y = excluded.y`, slug, status, ...f, Date.now())
+    save(slug, status, f)
+    return ok(c)
+  })
+  /** Takes everything off the map. Hidden, not erased: statistics still need the names, and it can be undone. */
+  api.delete('/admin/spots', c => {
+    for (const p of places(db, cfg.areas)) if (!p.hidden) save(p.slug, 'hidden', [p.name_de, p.name_en, p.where_de, p.where_en, p.x, p.y])
     return ok(c)
   })
   api.post('/admin/spots/:slug/reject', async c => {
@@ -482,15 +515,15 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return c.json({ ok: true })
   })
   api.post('/admin/news', async c => {
-    const b = await body(c), title = text(b.title, 80, 1), id = randomUUID(), loud = oneOf(b.push, [true, false])
+    const b = await body(c), title = text(b.title, 80, 1), id = randomUUID(), loud = oneOf(b.push, [true, false]), version = text(b.version ?? '', 12).replace(/^v(?=\d)/i, '')
     if (typeof b.body !== 'string') throw new Fail(400, 'bad_request')
     const lines = b.body.split(/\r?\n/).map(l => text(l, 2000)).join('\n').trim() // text() alone would flatten the paragraphs
     if (lines.length > 2000) throw new Fail(400, 'bad_request')
-    db.run('INSERT INTO notices VALUES (?,NULL,NULL,?,?,?,?,NULL)', id, title, lines, '', Date.now())
+    db.run('INSERT INTO notices VALUES (?,NULL,NULL,?,?,?,?,NULL,?)', id, title, lines, '', Date.now(), version)
     if (loud) void (async () => {
       const ids = db.all('SELECT DISTINCT s.user_id id FROM push_subscriptions p JOIN sessions s ON s.id = p.session_id').map(r => r.id as string)
       // In portions, so that hundreds of phones do not mean hundreds of connections at once.
-      for (let i = 0; i < ids.length; i += 25) await push(ids.slice(i, i + 25), () => ({ title, body: lines.slice(0, 200), url: '/app/news', tag: 'news-' + id }))
+      for (let i = 0; i < ids.length; i += 25) await push(ids.slice(i, i + 25), () => ({ title: version ? `Kippr v${version}: ${title}` : title, body: lines.slice(0, 200), url: '/app/news', tag: 'news-' + id }))
     })().catch(e => console.error('push', e))
     return ok(c)
   })
@@ -512,6 +545,8 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.put('/admin/users/:id', async c => {
     const suspended = oneOf((await body(c)).suspended, [true, false]), id = c.req.param('id')
     if (id === c.get('user').id) throw new Fail(400, 'bad_request')
+    const target = db.get('SELECT role FROM users WHERE id = ?', id)
+    if (target?.role && c.get('user').role !== 'admin') throw new Fail(403, 'is_mod')
     db.tx(() => {
       db.run('UPDATE users SET suspended = ? WHERE id = ?', suspended ? 1 : 0, id)
       if (suspended) for (const t of ['sessions', 'checkins']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, id)

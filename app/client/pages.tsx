@@ -8,7 +8,7 @@ import { Icon } from './icons.tsx'
 import { num, VenueMap } from './map.tsx'
 import * as push from './push.ts'
 import { SuggestDialog } from './spots.tsx'
-import { AreaSelect, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Lighter, Link, placeOf, ProfileDialog, Qr, Row, Tags, useStored } from './ui.tsx'
+import { AreaSelect, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Lighter, Link, NoAreas, placeOf, ProfileDialog, Qr, RoleTag, Row, Tags, useArea, useStored } from './ui.tsx'
 
 const useState$ = () => useLive().state!
 type Open = 'here' | 'soon' | null
@@ -49,10 +49,10 @@ function AlertCard({ a }: { a: Alert }) {
 
 /** Open meetups, the closest area first. Distance is measured on the phone from the area picked last. */
 function Nearby() {
-  const { nearby, checkin } = useState$(), [last] = useStored('area', areas[0]!.slug, areas.map(a => a.slug))
-  const from = areaBySlug(checkin?.area ?? last)!
+  const { nearby, checkin } = useState$(), [last] = useArea()
+  const from = areaBySlug(checkin?.area ?? last)
+  if (!nearby.length || !from) return null
   const far = (a: Alert) => { const to = areaBySlug(a.area); return to ? Math.hypot(to.x - from.x, to.y - from.y) : Infinity }
-  if (!nearby.length) return null
   return <section aria-live="polite"><h2>{t('nearby')}</h2><p class="hint">{t('nearby_hint', { area: areaName(from) })}</p>
     {[...nearby].sort((a, b) => far(a) - far(b) || a.startsAt - b.startsAt).map(a => <AlertCard key={a.id} a={a} />)}</section>
 }
@@ -83,7 +83,7 @@ export function Now() {
         onChange={() => setFilters(filters.includes(o.id) ? filters.filter(f => f !== o.id) : [...filters, o.id])} /><span>{o.label}</span></label>)}
     </div>}
     {people.length ? <ul class="grid">{people.map(p => <li key={p.id}><button class={p.kind === 'here' ? 'tile lit' : 'tile'} onClick={() => setOpen(p.id)}>
-      <Lighter of={p} lit={p.kind === 'here'} fuel={fuelOf(p, now)} /><b>{p.handle}</b><small>{placeOf(p.area)}</small><small>{status(p)}</small>
+      <Lighter of={p} lit={p.kind === 'here'} fuel={fuelOf(p, now)} /><b>{p.handle}</b><RoleTag of={p} /><small>{placeOf(p.area)}</small><small>{status(p)}</small>
     </button></li>)}</ul> : <p class="empty">{t(everyone.length ? 'filter_empty' : hidden ? 'home_hidden' : 'home_empty')}</p>}
     {(!s.checkin || s.checkin.expiresAt <= now) && <Nearby />}
     {open && <ProfileDialog p={open} lit={open.kind === 'here'} fuel={fuelOf(open, now)} where={`${placeOf(open.area)}, ${status(open)}`} onClose={() => setOpen('')} action={
@@ -98,14 +98,14 @@ export function Areas() {
   return <>
     <div class="venue"><VenueMap selected={open} counts={counts} onPick={setOpen} /></div>
     <h1>{t('areas_title')}</h1>
-    <p class="hint">{t('areas_note')}</p>
+    {areas.length ? <p class="hint">{t('areas_note')}</p> : <NoAreas />}
     <ul class="rows">{order.map(a => <li class="area">
       <button class="row" onClick={() => setOpen(a.slug)}><i class={counts[a.slug] ? 'num on' : 'num'}>{num(a.slug)}</i>
         <span><b>{areaName(a)}</b><small>{areaWhere(a)}</small></span><em>{counts[a.slug] ? t('people_here', { n: counts[a.slug]! }) : t('nobody_here')}</em></button>
       <a class="round" href={a.c3nav_url} target="_blank" rel="noreferrer" aria-label={`${t('route')}: ${areaName(a)}`}><Icon name="route" /></a>
     </li>)}</ul>
     <div class="stack"><button onClick={() => setSuggesting(true)}><Icon name="pin" />{t('spot_new')}</button>
-      {me.isAdmin && <Link class="button" to="/admin/map"><Icon name="map" />{t('ed_title')}</Link>}</div>
+      {me.role && <Link class="button" to="/admin/map"><Icon name="map" />{t('ed_title')}</Link>}</div>
     {suggesting && <SuggestDialog onClose={() => setSuggesting(false)} />}
     {open && <CheckinDialog key={open} kind="here" area={open} onClose={() => setOpen('')} />}
   </>
@@ -120,8 +120,9 @@ export function AreaLanding({ slug }: { slug: string }) {
 const localTime = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 function PlanDialog({ group, onClose }: { group: string; onClose: () => void }) {
   const { groups } = useState$(), { run } = useUi(), now = useNow(), [busy, setBusy] = useState(false)
-  const [open, setOpen] = useState(false), [to, setTo] = useState(group), [area, setArea] = useStored('area', areas[0]!.slug, areas.map(a => a.slug))
+  const [open, setOpen] = useState(false), [to, setTo] = useState(group), [area, setArea] = useArea()
   const [at, setAt] = useState(() => localTime(Math.ceil((now + 20 * 60_000) / 1800_000) * 1800_000))
+  if (!areas.length) return <Dialog title={t('plan_new')} onClose={onClose}><NoAreas /></Dialog>
   return <Dialog title={t('plan_new')} onClose={onClose}><form onSubmit={async e => {
     e.preventDefault()
     setBusy(true)
@@ -140,11 +141,12 @@ function PlanDialog({ group, onClose }: { group: string; onClose: () => void }) 
 export function AlertPage() {
   const { groups, alerts, checkin, me } = useState$(), { run } = useUi(), now = useNow()
   const [group, setGroup] = useStored('alert-group', groups[0]?.id ?? '', groups.map(g => g.id))
-  const [area, setArea] = useStored('area', areas[0]!.slug, areas.map(a => a.slug))
+  const [area, setArea] = useArea()
   const [when, setWhen] = useStored('alert-when', 'now', ['now', 'in5'])
   const [busy, setBusy] = useState(false), [again, setAgain] = useState(false), [planning, setPlanning] = useState(false), [open, setOpen] = useState<Open>(null)
   const target = groups.some(g => g.id === group) ? group : groups[0]?.id
   if (!target) return <><h1>{t('alert_title')}</h1><div class="lonely"><Lighter of={me} fuel={1} /><p>{t('alert_none')}</p><Link class="button primary" to="/groups">{t('groups')}</Link></div><Nearby /></>
+  if (!areas.length) return <><h1>{t('alert_title')}</h1><NoAreas /></>
   const sent = again ? undefined : alerts.find(a => a.mine && !a.planned && a.groupId === target)
   const coming = sent?.answers.filter(x => x.answer === 'coming') ?? []
   const others = alerts.filter(a => !a.mine && !a.planned), plans = alerts.filter(a => a.planned)
@@ -225,7 +227,7 @@ export function Group({ id }: { id: string }) {
   return <>
     <header class="top"><Link class="round" to="/groups" label={t('back')}><Icon name="back" size={22} /></Link><h1>{g.name}</h1></header>
     <ul class="shelf">{g.members.map(m => { const c = outside(m); return <li key={m.id}><button onClick={() => m.id === s.me.id ? go('/me') : setWho(m.id)}>
-      <Lighter of={m} lit={!!c} fuel={c ? fuelOf(c, now) : .75} /><b>{m.handle}</b>{m.owner && <small>{t('owner')}</small>}</button></li> })}</ul>
+      <Lighter of={m} lit={!!c} fuel={c ? fuelOf(c, now) : .75} /><b>{m.handle}</b><RoleTag of={m} />{m.owner && <small>{t('owner')}</small>}</button></li> })}</ul>
     <p class="hint">{t('group_outside', { n: g.members.filter(outside).length, max: g.members.length })}</p>
     <ul class="rows">
       {g.owner && <Row icon="qr" label={t('invite')} value={t('invite_hint')} onClick={() => setDialog('invite')} />}
@@ -261,7 +263,7 @@ export function Invite({ token }: { token: string }) {
 
 export function News() {
   const s = useState$(), { run } = useUi(), [items, setItems] = useState<Notice[] | null>(null)
-  const [title, setTitle] = useState(''), [text, setText] = useState(''), [push, setPush] = useState(false), [busy, setBusy] = useState(false)
+  const [title, setTitle] = useState(''), [text, setText] = useState(''), [push, setPush] = useState(false), [version, setVersion] = useState(''), [busy, setBusy] = useState(false)
   // Load first, then mark as read, so that new entries still stand out while this page is open.
   const load = async () => {
     const list: Notice[] = await api('GET', '/news')
@@ -271,21 +273,23 @@ export function News() {
   useEffect(() => { if (!items || s.unread) void run(load) }, [s.unread])
   return <>
     <header class="top"><Link class="round" to="/" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('news')}</h1></header>
-    {s.me.isAdmin && <details class="card"><summary>{t('news_write')}</summary><form onSubmit={async e => {
+    {s.me.role && <details class="card"><summary>{t('news_write')}</summary><form onSubmit={async e => {
       e.preventDefault()
       setBusy(true)
-      if (await run(async () => { await api('POST', '/admin/news', { title, body: text, push }); await load() }, t('news_done'))) { setTitle(''); setText(''); setPush(false) }
+      if (await run(async () => { await api('POST', '/admin/news', { title, body: text, push, version }); await load() }, t('news_done'))) { setTitle(''); setText(''); setVersion(''); setPush(false) }
       setBusy(false)
     }}>
       <Field label={t('news_title')}><input required maxLength={80} value={title} onInput={e => setTitle(e.currentTarget.value)} /></Field>
       <Field label={`${t('news_text')} (${t('optional')})`}><textarea rows={5} maxLength={2000} value={text} onInput={e => setText(e.currentTarget.value)} /></Field>
+      <Field label={`${t('news_version')} (${t('optional')})`} hint={t('news_version_hint')}><input maxLength={12} placeholder="1.4" value={version} onInput={e => setVersion(e.currentTarget.value)} /></Field>
       <label class="check"><input type="checkbox" checked={push} onChange={e => setPush(e.currentTarget.checked)} /><span>{t('news_push')}</span></label>
       <button class="primary" disabled={busy}>{t('news_send')}</button></form></details>}
     {!items ? <p>{t('loading')}</p> : !items.length ? <p class="empty">{t('news_none')}</p>
-      : <ul class="news">{items.map(n => <li key={n.id} class={n.unread ? 'new' : ''}>
+      : <ul class="news">{items.map(n => <li key={n.id} class={`${n.unread ? 'new' : ''}${n.version ? ' update' : ''}`}>
+        {n.version && <b class="version"><Icon name="flame" size={14} />{t('news_update')} v{n.version}</b>}
         <small>{n.unread && <b>{t('news_new')} </b>}{n.team ? t('news_team') : t('news_you')}, {date(n.createdAt)}, {time(n.createdAt)}</small>
         <h2>{n.url ? <Link to={n.url.replace(/^\/app/, '')}>{n.title}</Link> : n.title}</h2>{n.body && <p>{n.body}</p>}
-        {n.team && s.me.isAdmin && <button class="danger" onClick={() => confirm(t('news_delete_confirm')) && void run(async () => { await api('DELETE', '/admin/news/' + n.id); await load() })}>{t('news_delete')}</button>}
+        {n.team && s.me.role && <button class="danger" onClick={() => confirm(t('news_delete_confirm')) && void run(async () => { await api('DELETE', '/admin/news/' + n.id); await load() })}>{t('news_delete')}</button>}
       </li>)}</ul>}
     <p class="hint">{t('news_hint')}</p>
   </>
@@ -304,7 +308,7 @@ function BoardTab() {
     <ul class="rows"><Row icon="users" label={t('board_on')} value={t('board_hint')} on={b.on} onClick={() => run(async () => setB(await api('PUT', '/me/board', { on: !b.on })))} /></ul>
     <section><Choice legend={t('board_by')} value={by} onChange={setBy} options={[{ value: 'meets', label: t('plans') }, { value: 'smokes', label: t('w_smoked') }]} />
       {b[by].length ? <ol class="board">{b[by].map(p => <li key={p.id}><button class={p.me ? 'row me' : 'row'} onClick={() => p.me ? go('/me') : setWho(p)}>
-        <i class="num">{p.rank}</i><span class="mini"><Lighter of={p} /></span><span><b>{p.handle}</b>{p.me && <small>{t('board_you')}</small>}</span><em>{p.n}</em></button></li>)}</ol>
+        <i class="num">{p.rank}</i><span class="mini"><Lighter of={p} /></span><span><b>{p.handle} <RoleTag of={p} /></b>{p.me && <small>{t('board_you')}</small>}</span><em>{p.n}</em></button></li>)}</ol>
         : <p class="empty">{t('board_none')}</p>}
       <p class="hint">{t(by === 'meets' ? 'board_meets' : 'board_smokes')}</p></section>
     {who && <ProfileDialog p={who} onClose={() => setWho(null)} />}
@@ -401,7 +405,7 @@ export function MePage() {
   const quiet = me.quietUntil > now, here = checkin?.kind === 'here' && checkin.expiresAt > now, close = () => setDialog(null)
   const other = lang === 'de' ? 'en' : 'de'
   return <>
-    <div class="who me"><Link to="/me/lighter" label={t('edit_lighter')}><Lighter of={me} lit={here} fuel={here ? fuelOf(checkin, now) : 1} /></Link><div><h1>{me.handle}</h1>{me.pronouns && <p>{me.pronouns}</p>}{me.dect && <p>DECT <span class="mono">{me.dect}</span></p>}</div></div>
+    <div class="who me"><Link to="/me/lighter" label={t('edit_lighter')}><Lighter of={me} lit={here} fuel={here ? fuelOf(checkin, now) : 1} /></Link><div><h1>{me.handle}</h1><RoleTag of={me} />{me.pronouns && <p>{me.pronouns}</p>}{me.dect && <p>DECT <span class="mono">{me.dect}</span></p>}</div></div>
     {me.bio && <p class="bio">{me.bio}</p>}<Tags tags={me.tags} />
     <ul class="rows">
       <Row icon="pencil" label={t('edit_profile')} to="/me/edit" />
@@ -411,7 +415,7 @@ export function MePage() {
       <Row icon="key" label={t('security')} to="/me/security" />
       <Row icon="language" label={t('language')} value={lang === 'de' ? 'Deutsch' : 'English'} onClick={() => { setLang(other); void run(() => api('PUT', '/me/lang', { lang: other })) }} />
       <Row icon="ban" label={t('blocked_people')} value={blocked.length ? String(blocked.length) : t('blocked_none')} onClick={() => setDialog('blocked')} />
-      {me.isAdmin && <Row icon="shield" label={t('admin')} to="/admin" />}
+      {me.role && <Row icon="shield" label={t('admin')} to="/admin" />}
       <Row icon="heart" label={t('quit_help')} value={`${t('quit_text')} 0800 8 31 31 31`} href="tel:+498008313131" />
     </ul>
     {dialog === 'quiet' && <Dialog title={t('quiet')} onClose={close}><p>{t('quiet_hint')}</p><div class="three">{[1, 4, 10].map(n =>
@@ -423,14 +427,29 @@ export function MePage() {
 }
 
 type Report = { id: string; userId: string | null; handle: string; reason: string; createdAt: number; bio: string | null; pronouns: string | null; lighter: string | null; suspended: number | null; reporter: string | null }
+/** Only for the people named in the server's settings. */
+function Mods() {
+  const { run } = useUi(), [mods, setMods] = useState<{ id: string; handle: string }[]>([]), [name, setName] = useState('')
+  const load = async () => setMods(await api('GET', '/admin/mods'))
+  useEffect(() => { void run(load) }, [])
+  const put = (handle: string, on: boolean) => run(async () => { await api('PUT', '/admin/mods', { handle, on }); setName(''); await load() }, t(on ? 'mod_added' : 'mod_removed', { who: handle }))
+  return <section><h2>{t('mods')}</h2><p class="hint">{t('mods_hint')}</p>
+    <ul class="list">{mods.map(m => <li key={m.id}><b>{m.handle}</b><button onClick={() => confirm(t('mod_remove_confirm', { who: m.handle })) && void put(m.handle, false)}>{t('remove')}</button></li>)}</ul>
+    <form onSubmit={e => { e.preventDefault(); if (confirm(t('mod_add_confirm', { who: name.trim() }))) void put(name.trim(), true) }}>
+      <Field label={t('mod_nick')}><input required maxLength={40} autocapitalize="none" autocomplete="off" value={name} onInput={e => setName(e.currentTarget.value)} /></Field>
+      <button>{t('mod_add')}</button></form></section>
+}
+
 export function Admin() {
-  const { run } = useUi(), [d, setD] = useState<{ reports: Report[]; suspended: { id: string; handle: string }[] } | null>(null)
+  const { me } = useState$(), { run } = useUi(), [d, setD] = useState<{ reports: Report[]; suspended: { id: string; handle: string }[] } | null>(null)
   const load = async () => setD(await api('GET', '/admin/reports'))
   useEffect(() => { void run(load) }, [])
   const act = (method: string, path: string, json?: unknown) => run(async () => { await api(method, '/admin' + path, json); await load() })
   if (!d) return <p>{t('loading')}</p>
   return <><h1>{t('admin')}</h1>
-    <ul class="rows"><Row icon="map" label={t('ed_title')} value={t('ed_row')} to="/admin/map" /></ul>
+    <ul class="rows"><Row icon="map" label={t('ed_title')} value={t('ed_row')} to="/admin/map" />
+      <Row icon="qr" label={t('qr_codes')} value={t('qr_row')} to="/admin/qr" /></ul>
+    {me.role === 'admin' && <Mods />}
     {!d.reports.length && <p class="empty">{t('admin_none')}</p>}
     <ul class="list">{d.reports.map(r => <li>{r.userId && <Lighter of={r} />}<div><h2>{r.handle}</h2><p>{r.reason}</p>{r.bio && <p class="muted">{t('bio')}: {r.bio}</p>}
       <p class="muted">{date(r.createdAt)} {time(r.createdAt)}{r.reporter && ', ' + t('reported_by', { who: r.reporter })}{!r.userId && ', ' + t('account_gone')}</p></div>
