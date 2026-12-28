@@ -44,4 +44,21 @@ aside{display:flex;flex-direction:column;gap:30px;min-height:0}
 <div class="row"><div class="citizen">${lighter}</div><div class="deco">${art('Square1')}${art('Star')}${art('Icon_Swirl')}</div></div></aside>
 </html>
 `)
-console.log('written to deploy/infobeamer.html')
+
+// The same ad small, for Pixelflut walls: flat colours only, so every pixel can be sent as it is. Screenshot at 440x140.
+const small = qrcode(0, 'M')
+small.addData(origin + '/app/')
+small.make()
+writeFileSync(join(root, 'deploy/pixelflut.html'), `<!doctype html><html lang="de"><meta charset="utf-8"><title>Kippr, Pixelflut</title><style>
+@font-face{font-family:Jersey;src:url(../app/client/40c3/jersey-10.woff2)}
+*{box-sizing:border-box;margin:0}
+body{width:440px;height:140px;overflow:hidden;background:#031202;border:4px solid #75b54b;padding:8px 12px;display:flex;justify-content:space-between;font-family:Jersey;color:#75b54b}
+b{display:inline-block;background:#f28931;color:#031202;font:400 20px/1 Jersey;padding:0 6px 2px}
+h1{font:400 40px/.8 Jersey;text-transform:uppercase;margin-top:5px}
+p{font:20px/1 Jersey;color:#dfeed5;margin-top:5px}
+svg{display:block;width:${(small.getModuleCount() + 4) * 3}px;height:auto;flex:none;align-self:center;shape-rendering:crispEdges}
+</style><main><b>Kippr</b><h1>Nie wieder allein rauchen_</h1><p>${origin.replace(/^https?:\/\//, '')}/app</p></main>
+${small.createSvgTag({ cellSize: 3, margin: 6, scalable: true }).replace('fill="white"', 'fill="#dfeed5"').replace('fill="black"', 'fill="#031202"')}
+</html>
+`)
+console.log('written to deploy/infobeamer.html and deploy/pixelflut.html')
