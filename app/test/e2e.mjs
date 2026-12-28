@@ -32,7 +32,7 @@ async function phone(lang) {
   const shot = async name => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     assert.ok(overflow <= 0, `${name} scrolls sideways by ${overflow}px`)
-    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, name + '.png') })
+    if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: join(process.env.SHOTS, name + '.png') }) } // after dialogs have faded in
   }
   const signUp = async (handle, button, done) => {
     await page.getByLabel(/Nickname/).fill(handle)
@@ -121,6 +121,7 @@ try {
 
   await a.nav('Jetzt')
   await a.tap('Einchecken')
+  assert.ok(await a.page.getByRole('dialog').getByLabel('Alle', { exact: true }).isChecked(), 'new accounts start visible to everyone')
   await a.shot('checkin')
   await a.page.getByRole('dialog').getByRole('button', { name: 'Einchecken' }).click()
   await a.page.getByRole('button', { name: 'Auschecken' }).waitFor()

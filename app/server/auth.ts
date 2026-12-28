@@ -95,7 +95,8 @@ export function authRoutes({ db, cfg, limit, changed }: Deps, requireUser: any) 
     return b.handle
   }
   const createUser = (id: string, handle: string, lang: unknown) => {
-    if (db.run('INSERT INTO users (id, handle, lang, adult_confirmed, created_at) VALUES (?,?,?,1,?) ON CONFLICT DO NOTHING',
+    // Set here because a database from before this change still has 'groups' as the column default.
+    if (db.run("INSERT INTO users (id, handle, lang, adult_confirmed, last_visibility, created_at) VALUES (?,?,?,1,'all',?) ON CONFLICT DO NOTHING",
       id, handle, lang === 'en' ? 'en' : 'de', Date.now()) !== 1) throw new Fail(409, 'handle_taken')
   }
 

@@ -47,7 +47,7 @@ Fixed list, stored as keys and translated in the UI. At most 8 per profile.
 - Check in by tapping an area or scanning a QR code at the area (`/app/a/<area-slug>`). The QR opens the check-in screen; it never checks in without a tap.
 - One active check-in per person. Checking in elsewhere moves you.
 - Choose 10, 20 or 40 minutes, extend with one tap, check out with one tap.
-- Visibility per check-in: everyone, my groups only, or count me only. Remember the last choice. The first default is "my groups only".
+- Visibility per check-in: everyone, my groups only, or count me only. Remember the last choice. The first default is "everyone"; the choice is always shown before checking in.
 - Headcounts include "count me only" people, but show "1 to 2" for any count below 3 so that a lone person is not exposed. Do not reveal hidden people through any API response, event or timing difference.
 
 ### Right now

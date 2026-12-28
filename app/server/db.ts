@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
   tags TEXT NOT NULL DEFAULT '[]', lang TEXT NOT NULL DEFAULT 'de',
   password_hash BLOB, totp_secret BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
   suspended INTEGER NOT NULL DEFAULT 0, quiet_until INTEGER NOT NULL DEFAULT 0,
-  last_visibility TEXT NOT NULL DEFAULT 'groups',
+  last_visibility TEXT NOT NULL DEFAULT 'all',
   adult_confirmed INTEGER NOT NULL CHECK (adult_confirmed = 1), created_at INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE IF NOT EXISTS passkeys (
