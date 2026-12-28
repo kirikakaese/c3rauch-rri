@@ -158,8 +158,7 @@ export function CheckinForm({ area, kind, onDone }: { area?: string; kind: 'here
     const odd = kind === 'here' && !sure ? tooFast(user, slug) : null
     if (odd) return setDoubt(odd)
     setBusy(true)
-    if (kind === 'here') struck.at = Date.now()
-    if (await run(() => api('POST', '/checkin', { area: slug, kind, minutes, visibility }))) { if (kind === 'here') arrivedAt(user, slug); onDone() }
+    if (await run(() => api('POST', '/checkin', { area: slug, kind, minutes, visibility }))) { if (kind === 'here') { arrivedAt(user, slug); struck.at = Date.now() } onDone() }
     setBusy(false)
   }
   return <form onSubmit={e => { e.preventDefault(); void send() }}>

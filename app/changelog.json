@@ -33,5 +33,10 @@
     "- Smoke rises from spots with people on the map. More people, more smoke.",
     "- The eyes on Home blink, and get sleepy late at night.",
     "- The Areas tab is called Map now."
+  ] },
+  { "version": "2.2.1", "title": "Now with more clink", "body": [
+    "- Lighters really clink now: they swing, hit, bounce and hit again.",
+    "- The sparks wait until the check-in sheet is gone.",
+    "- Tidier card on Me."
   ] }
 ]

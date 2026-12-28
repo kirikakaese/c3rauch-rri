@@ -85,7 +85,7 @@ function useMoves(everyone: Person[]) {
     // Many at once means the phone was asleep, not that a crowd moved.
     const calm = came.length + left.length > 8 || matchMedia('(prefers-reduced-motion:reduce)').matches
     setMoves(calm ? { came: NOBODY, left: NOBODY } : { came, left })
-    const timer = setTimeout(() => setMoves({ came: NOBODY, left: NOBODY }), 1000)
+    const timer = setTimeout(() => setMoves({ came: NOBODY, left: NOBODY }), 1200)
     return () => clearTimeout(timer)
   }, [everyone.map(p => p.id).sort().join()])
   return moves
@@ -466,7 +466,7 @@ export function ProfilePage({ id }: { id: string }) {
 /** Two lighters meet, on both phones. */
 function Clink({ who, sent, onClose }: { who: Profile; sent?: boolean; onClose: () => void }) {
   const { me, people } = useState$(), { run } = useUi(), back = !sent && people.find(p => p.id === who.id && !p.clinked)
-  useEffect(() => { navigator.vibrate?.([40, 80, 160]) }, [])
+  useEffect(() => { navigator.vibrate?.([1, 1050, 60, 420, 140]) /* on the two hits */ }, [])
   return <Dialog title={t('clink_title')} onClose={onClose}>
     <div class="clink" aria-hidden="true"><Lighter of={me} lit fuel={1} /><Lighter of={who} lit fuel={1} /><Art svg={star} /></div>
     <p>{t(sent ? 'clink_you' : 'clink_them', { who: who.handle })}</p>
