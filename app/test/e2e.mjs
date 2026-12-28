@@ -80,7 +80,7 @@ try {
   await a.page.getByLabel('Selbst malen').check()
   await a.page.getByLabel('Violett').first().check()
   const canvas = a.page.locator('.canvas'), box = await canvas.boundingBox()
-  const at = (x, y) => [box.x + (x + .5) * box.width / 10, box.y + (y + .5) * box.height / 12]
+  const at = (x, y) => [box.x + (x + .5) * box.width / 11, box.y + (y + .5) * box.height / 12]
   await a.page.mouse.move(...at(1, 1))
   await a.page.mouse.down()
   await a.page.mouse.move(...at(8, 8))
