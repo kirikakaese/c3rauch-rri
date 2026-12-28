@@ -9,7 +9,7 @@ import type { Db, Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
 import { live } from './live.ts'
 import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
-import { counts, flirts, members, profile, REACHABLE, state, visibleCheckin } from './view.ts'
+import { counts, flirts, members, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
 
 const MIN = 60_000
 const MAX_MEMBERS = 50
@@ -100,6 +100,34 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return ok(c)
   })
 
+  // Counter: only a number per day, never a time or place.
+  api.get('/smokes', c => c.json(smokes(db, c.get('user'), cfg.wrappedAt)))
+  api.post('/smokes', async c => {
+    const id = c.get('user').id, day = today()
+    if (oneOf((await body(c)).n, [1, -1]) === 1)
+      db.run('INSERT INTO smokes VALUES (?,?,1) ON CONFLICT DO UPDATE SET n = min(n + 1, 200)', id, day)
+    else {
+      db.run('UPDATE smokes SET n = n - 1 WHERE user_id = ? AND day = ?', id, day)
+      db.run('DELETE FROM smokes WHERE n <= 0')
+    }
+    return c.json(smokes(db, c.get('user'), cfg.wrappedAt))
+  })
+  api.delete('/smokes', c => {
+    db.run('DELETE FROM smokes WHERE user_id = ?', c.get('user').id)
+    return c.json(smokes(db, c.get('user'), cfg.wrappedAt))
+  })
+
+  api.put('/me/wrapped', async c => {
+    const on = oneOf((await body(c)).on, [true, false]), id = c.get('user').id
+    db.run('UPDATE users SET wrapped = ? WHERE id = ?', Number(on), id)
+    if (!on) db.run('DELETE FROM tally WHERE user_id = ?', id)
+    return c.json(smokes(db, c.get('user'), cfg.wrappedAt))
+  })
+  api.get('/wrapped', c => {
+    if (Date.now() < cfg.wrappedAt) throw new Fail(404, 'gone')
+    return c.json(wrapped(db, c.get('user').id))
+  })
+
   // Check-in
   api.post('/checkin', async c => {
     const b = await body(c), u = c.get('user'), slug = area(b.area).slug
@@ -109,7 +137,9 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     db.tx(() => {
       const old = db.get('SELECT * FROM checkins WHERE user_id = ?', u.id)
       // Same place, still running: keep the id so "Coming!" replies survive arriving.
-      if (old && old.area === slug && old.expires_at > Date.now())
+      const same = old && old.area === slug && old.expires_at > Date.now()
+      if (kind === 'here' && !(same && old.kind === 'here')) tally(db, u.id, 'at:' + slug)
+      if (same)
         db.run('UPDATE checkins SET kind = ?, visibility = ?, expires_at = ? WHERE id = ?', kind, visibility, until, old.id)
       else {
         db.run('DELETE FROM checkins WHERE user_id = ?', u.id)
@@ -134,11 +164,13 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     limit('ping:' + u.id, 30, 10)
     const target = visibleCheckin(db, u.id, to)
     if (!target) throw new Fail(404, 'gone')
-    if (db.run('INSERT INTO pings VALUES (?,?) ON CONFLICT DO NOTHING', target.id, u.id))
+    if (db.run('INSERT INTO pings VALUES (?,?) ON CONFLICT DO NOTHING', target.id, u.id)) {
+      tally(db, u.id, 'coming')
       notify([to], r => ({
         title: r.lang === 'en' ? `${u.handle} is coming` : `${u.handle} kommt`,
         body: r.lang === 'en' ? 'Stay where you are.' : 'Bleib, wo du bist.', url: '/app/', tag: 'ping-' + target.id,
       }))
+    }
     return ok(c)
   })
 
@@ -230,6 +262,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (!db.run(`INSERT INTO alerts SELECT ?,?,?,?,?,? WHERE NOT EXISTS (
       SELECT 1 FROM alerts WHERE group_id = ? AND sender_id = ? AND created_at > ?)`,
       randomUUID(), g.id, u.id, a.slug, now + (inFive ? 5 * MIN : 0), now, g.id, u.id, now - ALERT_GAP)) throw new Fail(429, 'alert_too_soon')
+    tally(db, u.id, 'alert')
     const to = db.all(`SELECT u.id FROM group_members m JOIN users u ON u.id = m.user_id
       WHERE ${REACHABLE} AND m.group_id = ? AND m.muted = 0 AND u.id <> ?`, u.id, u.id, g.id, u.id).map(r => r.id)
     notify(to, r => {

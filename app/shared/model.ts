@@ -28,6 +28,13 @@ export type Profile = {
 export type Me = Profile & {
   lang: string; quietUntil: number; lastVisibility: Visibility; isAdmin: boolean; hasPassword: boolean
 }
+/** `all` is what everybody counted together, null while fewer than 3 people did. */
+export type Smokes = {
+  days: { day: string; n: number }[]; total: number; all: { today: number | null; total: number | null }
+  wrapped: { on: boolean; opensAt: number }
+}
+export const EVENT_DAYS = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30']
+export type Wrapped = { days: { day: string; n: number }[]; all: number | null; spot: { area: string; n: number } | null; checkins: number; alerts: number; coming: number }
 export type Checkin = { id: string; area: string; kind: 'here' | 'soon'; visibility: Visibility; expiresAt: number }
 export type Person = Profile & { area: string; kind: 'here' | 'soon'; expiresAt: number; pinged: boolean }
 export type Alert = {

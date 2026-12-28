@@ -17,11 +17,11 @@ const ORIGIN = 'http://localhost:5173'
 const areas = JSON.parse(readFileSync(join(import.meta.dirname, '../../areas.json'), 'utf8'))
 const [A, B] = areas.map((a: any) => a.slug)
 
-function setup(admins: string[] = []) {
+function setup(admins: string[] = [], wrappedAt = 0) {
   const db = openDb(':memory:')
   const pushed: string[][] = []
   const { app } = createApp(db, {
-    origin: ORIGIN, key: Buffer.alloc(32, 1), admins: new Set(admins), areas, trustProxy: false, vapid: webpush.generateVAPIDKeys(),
+    origin: ORIGIN, key: Buffer.alloc(32, 1), admins: new Set(admins), areas, trustProxy: false, wrappedAt, vapid: webpush.generateVAPIDKeys(),
   }, async ids => { pushed.push(ids) })
   const call = async (cookie: string, method: string, path: string, json?: unknown, headers = {}) => {
     const r = await app.request('/app/api' + path, {
@@ -301,4 +301,43 @@ test('every smoking area has a source and a unique slug', () => {
   assert.ok(areas.length > 0)
   assert.equal(new Set(areas.map((a: any) => a.slug)).size, areas.length)
   for (const a of areas) for (const k of ['slug', 'name_de', 'name_en', 'where_de', 'where_en', 'c3nav_url', 'source']) assert.ok(a[k], `${a.slug}.${k}`)
+})
+
+test('counter: own number per day, sums only from 3 people, delete', async () => {
+  const { user, db } = setup(), [a, b, c] = ['a', 'b', 'c'].map(user) as [ReturnType<typeof user>, ReturnType<typeof user>, ReturnType<typeof user>]
+  const add = (u: typeof a, n: unknown) => u.do('POST', '/smokes', { n })
+  for (const bad of [0, 2, '1', null]) assert.equal((await add(a, bad)).status, 400)
+  assert.equal((await add(a, -1)).body.total, 0, 'never below zero')
+  await add(a, 1); await add(a, 1); await add(a, -1); await add(a, 1)
+  const two = (await add(b, 1)).body
+  assert.equal(two.days.length, 7)
+  assert.equal(two.days[6].n, 1, 'B sees only their own')
+  assert.deepEqual(two.all, { today: null, total: null })
+  assert.deepEqual((await add(c, 1)).body.all, { today: 4, total: 4 })
+  assert.equal((await a.do('DELETE', '/smokes')).body.total, 0)
+  assert.equal((await b.do('GET', '/smokes')).body.all.total, null)
+  db.run('DELETE FROM users WHERE id = ?', b.id)
+  assert.equal(db.get('SELECT count(*) n FROM smokes')!.n, 1)
+})
+
+test('wrapped: opt-in totals, closed until the end, deleted when turned off', async () => {
+  const { user, group, db } = setup(), a = user('a'), b = user('b'), g = await group(a, b)
+  const at = (area: string, kind = 'here') => a.do('POST', '/checkin', { area, kind, minutes: 20, visibility: 'all' })
+  await at(A)
+  assert.equal(db.get('SELECT count(*) n FROM tally')!.n, 0, 'nothing without opting in')
+  assert.equal((await a.do('PUT', '/me/wrapped', { on: true })).body.wrapped.on, true)
+  await at(A) // still there, not a new visit
+  await at(B, 'soon'); await at(B); await at(B); await at(A); await at(B)
+  await a.do('POST', `/groups/${g.id}/alert`, { area: A, when: 'now' })
+  await b.do('PUT', '/me/wrapped', { on: true })
+  for (let i = 0; i < 2; i++) await b.do('POST', '/ping', { userId: a.id })
+  db.run("INSERT INTO smokes VALUES (?, '2026-12-28', 5), (?, '2026-12-01', 9)", a.id, a.id)
+  const w = (await a.do('GET', '/wrapped')).body
+  assert.deepEqual(w, { ...w, all: null, spot: { area: B, n: 2 }, checkins: 3, alerts: 1, coming: 0 })
+  assert.deepEqual(w.days.map((d: any) => d.n), [0, 5, 0, 0], 'event days only')
+  assert.equal((await b.do('GET', '/wrapped')).body.coming, 1)
+  await a.do('PUT', '/me/wrapped', { on: false })
+  assert.equal(db.get('SELECT count(*) n FROM tally WHERE user_id = ?', a.id)!.n, 0)
+  const early = setup([], Date.now() + 60_000), x = early.user('x')
+  assert.equal((await x.do('GET', '/wrapped')).status, 404)
 })

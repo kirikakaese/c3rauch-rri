@@ -4,7 +4,7 @@ import { begin, go, type Ui, UiContext, useLive, useRoute } from './app.ts'
 import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
 import { LighterForm } from './designer.tsx'
 import { errorText, type Key, lang, setLang, t } from './i18n.ts'
-import { Admin, AlertPage, AreaLanding, Areas, Group, Groups, Invite, MePage, Now, Privacy, ProfileForm } from './pages.tsx'
+import { Admin, AlertPage, AreaLanding, Areas, Group, Groups, Invite, MePage, Now, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
 import * as push from './push.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { Defs, Link } from './ui.tsx'
@@ -60,6 +60,8 @@ function App() {
     if (path === '/groups') return <Groups />
     if (a === 'groups' && b) return <Group key={b} id={b} />
     if (a === 'i' && b) return <Invite token={b} />
+    if (path === '/stats/wrapped') return <WrappedPage />
+    if (path === '/stats') return <Stats />
     if (path === '/me') return <MePage />
     if (path === '/me/edit') return <ProfileForm />
     if (path === '/me/lighter') return <LighterForm />
@@ -76,7 +78,7 @@ function App() {
       <Link to="/privacy">{t('privacy')}</Link><a href="/impressum.html">{t('legal')}</a><a href="/datenschutz.html">{t('legal_privacy')}</a>
       {!signedIn && <button class="plain" onClick={() => { setLang(lang === 'de' ? 'en' : 'de'); go(path, true); setToast(null); void begin() }}>{lang === 'de' ? 'English' : 'Deutsch'}</button>}
     </footer>
-    {signedIn && !codes && <nav aria-label="Kippr">{([['now', 'flame'], ['areas', 'map'], ['alert', 'alarm'], ['groups', 'users'], ['me', 'user']] as [Key, IconName][]).map(([k, icon]) => {
+    {signedIn && !codes && <nav aria-label="Kippr">{([['now', 'flame'], ['areas', 'map'], ['alert', 'alarm'], ['groups', 'users'], ['stats', 'chart'], ['me', 'user']] as [Key, IconName][]).map(([k, icon]) => {
       const to = k === 'now' ? '/' : '/' + k
       return <Link to={to} current={k === 'now' ? /^\/(signin|signup)?$/.test(path) : path.startsWith(to)}><Icon name={icon} size={22} /><span>{t(k)}</span>{k === 'alert' && waiting > 0 && <b class="badge">{waiting}</b>}</Link>
     })}</nav>}

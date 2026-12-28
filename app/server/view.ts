@@ -1,5 +1,6 @@
 // Everything one person may see about others is decided here, for the API and the live stream alike.
-import type { Alert, Me, Person, Profile, State } from '../shared/model.ts'
+import type { Alert, Me, Person, Profile, Smokes, State, Wrapped } from '../shared/model.ts'
+import { EVENT_DAYS } from '../shared/model.ts'
 import type { Db, Row } from './db.ts'
 
 export const ALERT_SHOWN = 30 * 60_000
@@ -42,6 +43,42 @@ export function counts(db: Db, areas: string[], now = Date.now()) {
      WHERE c.kind = 'here' AND c.expires_at > ? AND u.suspended = 0 GROUP BY c.area`, now))
     if (r.area in out) out[r.area] = r.n < 3 ? '1-2' : r.n
   return out
+}
+
+/** The date in Hamburg, whatever the server's time zone. */
+export const today = (now = Date.now()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(now)
+
+// One or two people could work out each other's number from the sum.
+const sum = (r?: Row) => r && r.people >= 3 ? r.n as number : null
+const perDay = (db: Db, userId: string, days: string[]) =>
+  days.map(day => ({ day, n: (db.get('SELECT n FROM smokes WHERE user_id = ? AND day = ?', userId, day)?.n ?? 0) as number }))
+
+export function smokes(db: Db, user: Row, wrappedAt: number, now = Date.now()): Smokes {
+  const day = today(now), noon = Date.parse(day + 'T12:00:00Z')
+  return {
+    days: perDay(db, user.id, Array.from({ length: 7 }, (_, i) => new Date(noon - (6 - i) * 86400_000).toISOString().slice(0, 10))),
+    total: db.get('SELECT coalesce(sum(n), 0) n FROM smokes WHERE user_id = ?', user.id)!.n,
+    wrapped: { on: !!db.get('SELECT 1 FROM users WHERE id = ? AND wrapped = 1', user.id), opensAt: wrappedAt },
+    all: {
+      today: sum(db.get('SELECT sum(n) n, count(*) people FROM smokes WHERE day = ?', day)),
+      total: sum(db.get('SELECT sum(n) n, count(DISTINCT user_id) people FROM smokes')),
+    },
+  }
+}
+
+/** Adds one to a total for the Wrapped, only for people who asked for it. Never a time. */
+export const tally = (db: Db, userId: string, what: string) =>
+  db.run('INSERT INTO tally SELECT id, ?, 1 FROM users WHERE id = ? AND wrapped = 1 ON CONFLICT DO UPDATE SET n = n + 1', what, userId)
+
+export function wrapped(db: Db, userId: string): Wrapped {
+  const rows = db.all('SELECT what, n FROM tally WHERE user_id = ? ORDER BY n DESC, what', userId)
+  const spots = rows.filter(r => r.what.startsWith('at:')).map(r => ({ area: r.what.slice(3) as string, n: r.n as number }))
+  const count = (what: string) => (rows.find(r => r.what === what)?.n ?? 0) as number
+  return {
+    days: perDay(db, userId, EVENT_DAYS), spot: spots[0] ?? null, checkins: spots.reduce((n, s) => n + s.n, 0),
+    alerts: count('alert'), coming: count('coming'),
+    all: sum(db.get('SELECT sum(n) n, count(DISTINCT user_id) people FROM smokes WHERE day BETWEEN ? AND ?', EVENT_DAYS[0]!, EVENT_DAYS.at(-1)!)),
+  }
 }
 
 export function state(db: Db, me: Row, shared: State['counts'], admins: Set<string>): State {

@@ -12,7 +12,7 @@ import { totp, totpStep } from '../server/crypto.ts'
 const { chromium } = createRequire(import.meta.url)('playwright')
 const PORT = 8799, ORIGIN = `http://localhost:${PORT}`, data = mkdtempSync(join(tmpdir(), 'kippr-'))
 const server = spawn(process.execPath, [join(import.meta.dirname, '../server/index.ts')],
-  { env: { ...process.env, NODE_ENV: 'test', PORT, KIPPR_ORIGIN: ORIGIN, KIPPR_DATA: data, KIPPR_ADMINS: 'boss' }, stdio: ['ignore', 'pipe', 'inherit'] })
+  { env: { ...process.env, NODE_ENV: 'test', PORT, KIPPR_ORIGIN: ORIGIN, KIPPR_DATA: data, KIPPR_ADMINS: 'boss', KIPPR_WRAPPED_AT: '2026-01-01' }, stdio: ['ignore', 'pipe', 'inherit'] })
 await new Promise((ok, fail) => { server.stdout.once('data', ok); server.once('exit', () => fail(new Error('server exited'))) })
 const browser = await chromium.launch()
 const problems = []
@@ -119,6 +119,22 @@ try {
   await a.page.getByRole('button', { name: /^Ich geh eine rauchen/ }).click()
   await a.page.getByText('Höchstens ein Alarm alle 5 Minuten').waitFor()
 
+  await a.nav('Statistik')
+  await a.tap('Eine geraucht')
+  await a.page.locator('.count b', { hasText: '1' }).waitFor()
+  await a.tap('Eine geraucht')
+  await a.page.locator('.count b', { hasText: '2' }).waitFor()
+  await a.tap('Eine weniger')
+  await a.page.locator('.count b', { hasText: '1' }).waitFor()
+  await a.page.getByRole('switch', { name: /^Check-ins mitzählen/ }).click()
+  await a.page.locator('[role=switch][aria-checked=true]').waitFor()
+  await a.page.setViewportSize({ width: 320, height: 640 })
+  await a.page.evaluate(() => scrollTo(0, 0))
+  await a.shot('stats-small')
+  assert.ok(await a.page.evaluate(() => [...document.querySelectorAll('nav a')].every(x => x.scrollWidth <= x.clientWidth)), 'tab labels fit at 320 px')
+  await a.page.setViewportSize({ width: 390, height: 844 })
+  await a.shot('stats')
+
   await a.nav('Jetzt')
   await a.tap('Einchecken')
   assert.ok(await a.page.getByRole('dialog').getByLabel('Alle', { exact: true }).isChecked(), 'new accounts start visible to everyone')
@@ -158,6 +174,17 @@ try {
   await a.page.locator('.tile').waitFor({ state: 'detached', timeout: 15_000 })
   await a.page.getByRole('button', { name: 'Einchecken' }).waitFor()
   await b.page.getByRole('button', { name: 'Check in' }).waitFor({ timeout: 15_000 })
+
+  await a.nav('Statistik')
+  const past = new DatabaseSync(join(data, 'kippr.db'))
+  past.exec("PRAGMA busy_timeout=5000; INSERT INTO smokes SELECT id, '2026-12-27', 7 FROM users WHERE true ON CONFLICT DO UPDATE SET n = 7")
+  past.close()
+  await a.page.getByRole('link', { name: 'Wrapped ansehen' }).waitFor()
+  await a.page.getByRole('link', { name: 'Wrapped ansehen' }).click()
+  await a.page.getByText('Dein Stammplatz: Bereich').waitFor()
+  await a.shot('wrapped')
+  if (process.env.SHOTS) await a.page.screenshot({ path: join(process.env.SHOTS, 'wrapped-full.png'), fullPage: true })
+  await a.nav('Jetzt')
 
   // Someone who is only counted: A is told that somebody is there, but not who.
   await a.page.getByText('Niemand Sichtbares draußen').waitFor()

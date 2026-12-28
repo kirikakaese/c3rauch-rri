@@ -63,6 +63,12 @@ CREATE TABLE IF NOT EXISTS blocks (
   blocked TEXT NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY (blocker, blocked)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks(blocked);
+CREATE TABLE IF NOT EXISTS smokes (
+  user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (user_id, day)
+) STRICT;
+CREATE TABLE IF NOT EXISTS tally (
+  user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (user_id, what)
+) STRICT;
 CREATE TABLE IF NOT EXISTS reports (
   id TEXT PRIMARY KEY, user_id TEXT REFERENCES users ON DELETE SET NULL, handle TEXT NOT NULL,
   reporter_id TEXT REFERENCES users ON DELETE CASCADE, reason TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -77,6 +83,8 @@ export function openDb(path: string) {
   raw.exec(SCHEMA)
   if (!raw.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'lighter'))
     raw.exec("ALTER TABLE users ADD COLUMN lighter TEXT NOT NULL DEFAULT ''")
+  if (!raw.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'wrapped'))
+    raw.exec('ALTER TABLE users ADD COLUMN wrapped INTEGER NOT NULL DEFAULT 0')
   const cache = new Map<string, ReturnType<typeof raw.prepare>>()
   const stmt = (sql: string) => {
     let s = cache.get(sql)

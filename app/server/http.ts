@@ -3,7 +3,7 @@ import type { Area } from '../shared/model.ts'
 import type { Db, Row } from './db.ts'
 
 export type Config = {
-  origin: string; key: Buffer; admins: Set<string>; areas: Area[]; trustProxy: boolean
+  origin: string; key: Buffer; admins: Set<string>; areas: Area[]; trustProxy: boolean; wrappedAt: number
   vapid: { publicKey: string; privateKey: string }
 }
 export type Env = { Variables: { user: Row; session: Row }; Bindings: { incoming?: { socket: { remoteAddress?: string } } } }

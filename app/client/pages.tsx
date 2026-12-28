@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'preact/hooks'
 import { isDrawing } from '../shared/lighter.ts'
-import type { Alert, Answer, Person, Profile } from '../shared/model.ts'
+import type { Alert, Answer, Person, Profile, Smokes, Wrapped } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, MAX_TAGS, TAGS } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, minutesLeft, useLive, useNow, useUi } from './app.ts'
-import { areaName, areaWhere, date, type Key, lang, setLang, t, time } from './i18n.ts'
+import { areaName, areaWhere, date, type Key, lang, setLang, t, time, weekday } from './i18n.ts'
 import { Icon } from './icons.tsx'
 import { num, VenueMap } from './map.tsx'
 import * as push from './push.ts'
@@ -215,6 +215,65 @@ export function Invite({ token }: { token: string }) {
     <button class="primary wide" onClick={() => run(async () => go('/groups/' + (await api('POST', '/invites/' + encodeURIComponent(token), {})).id, true))}>{t('join')}</button></>
 }
 
+const Bars = ({ days, mark }: { days: Smokes['days']; mark?: string }) => {
+  const max = Math.max(1, ...days.map(d => d.n))
+  return <ol class="bars">{days.map(d => <li key={d.day} class={d.day === mark ? 'now' : ''}><b>{d.n}</b><i style={{ height: `${d.n / max * 7}rem` }} /><small>{weekday(d.day)}</small></li>)}</ol>
+}
+
+export function Stats() {
+  const { run } = useUi(), [s, setS] = useState<Smokes | null>(null), [busy, setBusy] = useState(false)
+  const act = async (method: string, json?: unknown, path = '/smokes') => {
+    setBusy(true)
+    await run(async () => setS(await api(method, path, json)))
+    setBusy(false)
+  }
+  useEffect(() => { void act('GET') }, [])
+  if (!s) return <><h1>{t('stats')}</h1><p>{t('loading')}</p></>
+  const now = s.days.at(-1)!, w = s.wrapped, open = w.opensAt <= Date.now()
+  return <>
+    <h1>{t('stats')}</h1>
+    <section class="card count">
+      <p aria-live="polite"><b>{now.n}</b> {t('smoked_today')}</p>
+      <div class="actions"><button class="primary" disabled={busy} onClick={() => act('POST', { n: 1 })}>{t('smoked_one')}</button>
+        <button aria-label={t('smoked_undo')} disabled={busy || !now.n} onClick={() => act('POST', { n: -1 })}><Icon name="minus" /></button></div>
+      <p class="hint">{t('smoked_consent')}</p>
+    </section>
+    <section><h2>{t('last_days')}</h2>
+      <Bars days={s.days} mark={now.day} /></section>
+    <section><h2>{t('smoked_total')}</h2><dl class="sums">
+      <div><dt>{t('you_total')}</dt><dd>{s.total}</dd></div>
+      <div><dt>{t('all_today')}</dt><dd>{s.all.today ?? t('too_few')}</dd></div>
+      <div><dt>{t('all_total')}</dt><dd>{s.all.total ?? t('too_few')}</dd></div></dl></section>
+    <section class="card"><h2>{t('wrapped')}</h2>
+      {open ? <Link class="button primary" to="/stats/wrapped">{t('wrapped_open')}</Link> : <p>{t('wrapped_soon', { date: date(w.opensAt), time: time(w.opensAt) })}</p>}
+      <ul class="rows"><Row icon="gift" label={t('wrapped_on')} value={t('wrapped_hint')} on={w.on}
+        onClick={() => (!w.on || confirm(t('wrapped_off_confirm'))) && void act('PUT', { on: !w.on }, '/me/wrapped')} /></ul>
+    </section>
+    <ul class="rows">
+      <Row icon="heart" label={t('quit_help')} value={`${t('quit_text')} 0800 8 31 31 31`} href="tel:+498008313131" />
+      {s.total > 0 && <Row icon="trash" danger label={t('smoked_reset')} onClick={() => confirm(t('smoked_reset_confirm')) && void act('DELETE')} />}
+    </ul>
+  </>
+}
+
+export function WrappedPage() {
+  const { me } = useState$(), [w, setW] = useState<Wrapped | null>(null), [early, setEarly] = useState(false)
+  useEffect(() => { api('GET', '/wrapped').then(setW, () => setEarly(true)) }, [])
+  const top = <header class="top"><Link class="round" to="/stats" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('wrapped')}</h1></header>
+  if (!w) return <>{top}<p>{t(early ? 'wrapped_early' : 'loading')}</p></>
+  const mine = w.days.reduce((n, d) => n + d.n, 0), most = w.days.reduce((a, b) => b.n > a.n ? b : a)
+  if (!mine && !w.checkins && !w.alerts && !w.coming) return <>{top}<p class="empty">{t('wrapped_none')}</p></>
+  const facts: [Key, string | number][] = [['w_smoked', mine], ['w_checkins', w.checkins], ['w_spot', w.spot ? areaName(areaBySlug(w.spot.area)) : ''], ['w_alerts', w.alerts], ['w_coming', w.coming]]
+  return <>{top}
+    {mine > 0 && <section class="slide"><strong>{mine}</strong><h2>{t('w_smoked')}</h2><Bars days={w.days} mark={most.day} />
+      {w.all !== null && <p>{t('w_all', { n: w.all })}</p>}</section>}
+    {w.spot && <section class="slide"><strong>{num(w.spot.area)}</strong><h2>{t('w_spot_is', { area: areaName(areaBySlug(w.spot.area)) })}</h2><p>{t('w_spot_n', { n: w.spot.n, max: w.checkins })}</p></section>}
+    {w.alerts + w.coming > 0 && <section class="slide"><strong>{w.alerts + w.coming}</strong><h2>{t('w_company')}</h2><p>{t('w_company_n', { alerts: w.alerts, coming: w.coming })}</p></section>}
+    <section class="slide card"><Lighter of={me} lit fuel={.15} /><h2>{me.handle}, 40C3</h2>
+      <dl class="sums">{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl><p>{t('w_end')}</p></section>
+  </>
+}
+
 export function ProfileForm() {
   const { me } = useState$(), { run } = useUi()
   const [p, setP] = useState({ pronouns: me.pronouns, bio: me.bio, dect: me.dect, tags: me.tags })
@@ -281,4 +340,4 @@ export function Admin() {
   </>
 }
 
-export const Privacy = () => <><h1>{t('privacy')}</h1><ul>{(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'] as const).map(k => <li>{t(k)}</li>)}</ul></>
+export const Privacy = () => <><h1>{t('privacy')}</h1><ul>{(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9'] as const).map(k => <li>{t(k)}</li>)}</ul></>
