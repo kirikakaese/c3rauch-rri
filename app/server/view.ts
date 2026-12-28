@@ -1,5 +1,5 @@
 // Everything one person may see about others is decided here, for the API and the live stream alike.
-import type { AdminPlace, AdminStats, Alert, Area, Board, Me, Meets, Notice, Person, Place, Profile, Ranked, Smokes, Splash, State, Wrapped } from '../shared/model.ts'
+import type { AdminPlace, AdminStats, Alert, Area, Board, Me, Meets, Notice, Person, PersonPage, Place, Profile, Ranked, Smokes, Splash, State, Wrapped } from '../shared/model.ts'
 import { EVENT_DAYS } from '../shared/model.ts'
 import type { Db, Row } from './db.ts'
 
@@ -11,6 +11,7 @@ export const REACHABLE = `u.suspended = 0
   AND NOT EXISTS (SELECT 1 FROM blocks WHERE blocker = ? AND blocked = u.id)
   AND NOT EXISTS (SELECT 1 FROM blocks WHERE blocker = u.id AND blocked = ?)`
 
+const CLINK_SHOWN = 10 * 60_000
 /** People checked in and visible to the viewer. Binds: viewer x2, now, viewer x2. */
 const VISIBLE = `FROM checkins c JOIN users u ON u.id = c.user_id
   WHERE ${REACHABLE} AND c.expires_at > ? AND c.user_id <> ?
@@ -109,6 +110,32 @@ export function meets(db: Db, userId: string): Meets {
 }
 
 /** Only people who joined the leaderboard are in it. Top 20 plus the viewer. */
+/** Someone's page, for people who could see them anyway: outside right now, in a group together, at an open meetup, saying "Coming!" or in the ranking. */
+export function person(db: Db, me: Row, id: string, now = Date.now()): PersonPage | null {
+  const v = me.id
+  const u = id === v ? me : db.get(
+    `SELECT ${FIELDS}, u.board FROM users u WHERE u.id = ? AND ${REACHABLE} AND (u.board = 1
+       OR EXISTS (SELECT 1 FROM group_members a JOIN group_members b ON a.group_id = b.group_id WHERE a.user_id = ? AND b.user_id = u.id)
+       OR EXISTS (SELECT 1 FROM alerts WHERE sender_id = u.id AND open AND starts_at > ? AND starts_at < ?)
+       OR EXISTS (SELECT 1 FROM checkins c JOIN pings p ON p.checkin_id = c.id WHERE c.user_id = ? AND c.expires_at > ? AND p.from_id = u.id)
+       OR EXISTS (SELECT 1 FROM checkins c JOIN clinks p ON p.checkin_id = c.id WHERE c.user_id = ? AND c.expires_at > ? AND p.from_id = u.id)
+       OR ?)`,
+    id, v, v, v, now - ALERT_SHOWN, now + 86400_000, v, now, v, now, visibleCheckin(db, v, id) ? 1 : 0)
+  if (!u) return null
+  const n = (sql: string, ...p: string[]) => (db.get(sql, id, ...p)!.n ?? 0) as number
+  return {
+    ...profile(u, flirts(me)),
+    groups: id === v ? [] : db.all(
+      `SELECT g.id, g.name, g.owner_id = ? AS mine FROM groups g JOIN group_members a ON a.group_id = g.id AND a.user_id = ?
+       JOIN group_members b ON b.group_id = g.id AND b.user_id = ? ORDER BY g.name`, v, v, id).map(g => ({ id: g.id, name: g.name, mine: !!g.mine })),
+    // The numbers of the ranking, only for those who take part in it.
+    board: u.board ? {
+      meets: n("SELECT sum(n) n FROM tally WHERE user_id = ? AND what IN ('meet:host', 'meet:join')"),
+      smokes: n('SELECT sum(n) n FROM smokes WHERE user_id = ? AND day BETWEEN ? AND ?', EVENT_DAYS[0]!, EVENT_DAYS.at(-1)!),
+    } : null,
+  }
+}
+
 export function board(db: Db, me: Row): Board {
   const rank = (source: string, ...params: string[]) => db.all(
     `SELECT * FROM (SELECT ${FIELDS}, s.n, rank() OVER (ORDER BY s.n DESC) AS place FROM (${source}) s JOIN users u ON u.id = s.user_id
@@ -159,10 +186,11 @@ export function state(db: Db, me: Row, shared: ReturnType<typeof common>): State
   // shortcut: at most 300 people per viewer, add paging if one venue ever has more checked in.
   const people: Person[] = db.all(
     `SELECT ${FIELDS}, c.area, c.kind, c.expires_at,
-       EXISTS (SELECT 1 FROM pings WHERE checkin_id = c.id AND from_id = ?) AS pinged
+       EXISTS (SELECT 1 FROM pings WHERE checkin_id = c.id AND from_id = ?) AS pinged,
+       EXISTS (SELECT 1 FROM clinks WHERE checkin_id = c.id AND from_id = ?) AS clinked
      ${VISIBLE} ORDER BY c.area = ? DESC, c.expires_at DESC LIMIT 300`,
-    v, v, v, now, v, v, own?.area ?? '',
-  ).map(r => ({ ...profile(r, f), area: r.area, kind: r.kind, expiresAt: r.expires_at, pinged: !!r.pinged }))
+    v, v, v, v, now, v, v, own?.area ?? '',
+  ).map(r => ({ ...profile(r, f), area: r.area, kind: r.kind, expiresAt: r.expires_at, pinged: !!r.pinged, clinked: !!r.clinked }))
   people.sort((a, b) => score(b) - score(a) || a.handle.localeCompare(b.handle))
 
   const toAlert = (r: Row, member: boolean): Alert => {
@@ -204,6 +232,9 @@ export function state(db: Db, me: Row, shared: ReturnType<typeof common>): State
     pings: own ? db.all(
       `SELECT ${FIELDS} FROM pings p JOIN users u ON u.id = p.from_id WHERE ${REACHABLE} AND p.checkin_id = ? ORDER BY p.rowid`,
       v, v, own.id).map(r => profile(r, f)) : [],
+    clinks: own ? db.all(
+      `SELECT ${FIELDS}, p.created_at AS at FROM clinks p JOIN users u ON u.id = p.from_id WHERE ${REACHABLE} AND p.checkin_id = ? AND p.created_at > ? ORDER BY p.created_at`,
+      v, v, own.id, now - CLINK_SHOWN).map(r => ({ ...profile(r, f), at: r.at })) : [],
     groups: db.all(
       `SELECT g.id, g.name, m.muted, g.owner_id FROM groups g JOIN group_members m ON m.group_id = g.id
        WHERE m.user_id = ? ORDER BY m.joined_at`, v,

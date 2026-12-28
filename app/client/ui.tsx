@@ -6,7 +6,7 @@ import cross from './40c3/Square1.svg?raw'
 import logo from './40c3/40C3_Logo_A.svg?raw'
 import star from './40c3/Star.svg?raw'
 import swirl from './40c3/Icon_Swirl.svg?raw'
-import { LIGHTER_BOX, lighterDefs, lighterFor, lighterShapes, parseDesign } from '../shared/lighter.ts'
+import { LIGHTER_BOX, lighterDefs, lighterFor, lighterShapes, parseDesign, SPARKS } from '../shared/lighter.ts'
 import type { Profile, Role, Splash, Visibility } from '../shared/model.ts'
 import { DURATIONS, VISIBILITIES } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, useLive, useUi } from './app.ts'
@@ -31,9 +31,22 @@ export const Hero = ({ of, fuel, lit = true }: { of: Owner; fuel: number; lit?: 
 export const Defs = () => <svg class="defs" aria-hidden="true"><defs dangerouslySetInnerHTML={{ __html: DEFS }} /></svg>
 export type Owner = { handle: string; lighter?: string | null }
 export const designOf = (p: Owner) => parseDesign(p.lighter ?? '') ?? lighterFor(p.handle)
-export function Lighter({ of, fuel = .75, lit = false }: { of: Owner; fuel?: number; lit?: boolean }) {
-  return <svg class={lit ? 'lighter lit' : 'lighter'} viewBox={LIGHTER_BOX} aria-hidden="true" dangerouslySetInnerHTML={{ __html: lighterShapes(designOf(of), fuel, lit) }} />
+/** `strike` turns the wheel and lets the sparks fly. */
+export function Lighter({ of, fuel = .75, lit = false, strike = false }: { of: Owner; fuel?: number; lit?: boolean; strike?: boolean }) {
+  return <svg class={`lighter${lit ? ' lit' : ''}${strike ? ' strike' : ''}`} viewBox={LIGHTER_BOX} aria-hidden="true" dangerouslySetInnerHTML={{ __html: lighterShapes(designOf(of), fuel, lit) + (strike ? SPARKS : '') }} />
 }
+/** When this phone last checked in, so that the home screen can light the lighter as it comes into view. */
+export const struck = { at: 0 }
+const show = (e: HTMLElement | null) => e?.scrollIntoView({ block: 'center' })
+const WALK = 2 // metres a second in a straight line: a brisk walk, and real ways are longer
+/** The last check-in, if nobody could have walked here from there since. Only this phone knows it, the server keeps no history. */
+export function tooFast(user: string, slug: string, now = Date.now()) {
+  const [id, area = '', at] = localStorage.getItem('last')?.split(' ') ?? [], from = areaBySlug(area), to = areaBySlug(slug)
+  if (id !== user || !from || !to) return null
+  const metres = Math.hypot(to.x - from.x, to.y - from.y), seconds = (now - Number(at)) / 1000
+  return metres > 60 && seconds >= 0 && metres / seconds > WALK ? { area, metres: Math.round(metres / 10) * 10, minutes: Math.max(1, Math.round(seconds / 60)) } : null
+}
+export const arrivedAt = (user: string, slug: string) => localStorage.setItem('last', `${user} ${slug} ${Date.now()}`)
 export const RoleTag = ({ of }: { of: { role?: Role } }) => of.role ? <i class={`role ${of.role}`}>{of.role === 'admin' ? 'Admin' : 'Mod'}</i> : null
 /** Fuel shows the time left; 20 minutes is a full tank. */
 export const fuelOf = (c: { kind: string; expiresAt: number }, now: number) => (c.kind === 'soon' ? 1 : (c.expiresAt - now) / (20 * 60_000))
@@ -138,12 +151,15 @@ export function CheckinForm({ area, kind, onDone }: { area?: string; kind: 'here
   const [picked, setPicked] = useState(area)
   const [minutes, setMinutes] = useState<number>(10)
   const [visibility, setVisibility] = useState<Visibility>(state!.checkin?.visibility ?? state!.me.lastVisibility)
-  const [busy, setBusy] = useState(false)
-  const slug = picked ?? stored, pick = (v: string) => { setPicked(v); setArea(v) }
+  const [busy, setBusy] = useState(false), [doubt, setDoubt] = useState<ReturnType<typeof tooFast>>(null), user = state!.me.id
+  const slug = picked ?? stored, pick = (v: string) => { setPicked(v); setArea(v); setDoubt(null) }
   if (!areas.length) return <NoAreas />
-  const send = async () => {
+  const send = async (sure = false) => {
+    const odd = kind === 'here' && !sure ? tooFast(user, slug) : null
+    if (odd) return setDoubt(odd)
     setBusy(true)
-    if (await run(() => api('POST', '/checkin', { area: slug, kind, minutes, visibility }))) onDone()
+    if (kind === 'here') struck.at = Date.now()
+    if (await run(() => api('POST', '/checkin', { area: slug, kind, minutes, visibility }))) { if (kind === 'here') arrivedAt(user, slug); onDone() }
     setBusy(false)
   }
   return <form onSubmit={e => { e.preventDefault(); void send() }}>
@@ -152,35 +168,15 @@ export function CheckinForm({ area, kind, onDone }: { area?: string; kind: 'here
     {kind === 'here' && <Choice legend={t('how_long')} value={minutes} onChange={setMinutes} options={DURATIONS.map(n => ({ value: n, label: t('minutes', { n }) }))} />}
     <Choice legend={t('seen_by')} value={visibility} onChange={setVisibility} hint={t(`vis_${visibility}_hint` as Key)}
       options={VISIBILITIES.map(v => ({ value: v, label: t(`vis_${v}` as Key) }))} />
-    {kind === 'here' ? <Slide label={t('slide_in')} icon="flame" onDone={send} /> : <button class="primary" disabled={busy}>{t('going_soon')}</button>}
+    {doubt ? <div class="card doubt" role="alert" ref={show}><p><b>{t('fast_title')}</b></p><p>{t(doubt.minutes === 1 ? 'fast_one' : 'fast_n', { area: placeOf(doubt.area), n: doubt.minutes, m: doubt.metres })}</p>
+      <div class="two"><button type="button" class="primary" disabled={busy} onClick={() => send(true)}>{t('fast_yes')}</button><button type="button" onClick={() => setDoubt(null)}>{t('fast_no')}</button></div></div>
+      : kind === 'here' ? <Slide label={t('slide_in')} icon="flame" onDone={() => send()} /> : <button class="primary" disabled={busy}>{t('going_soon')}</button>}
   </form>
 }
 
 export const Tags = ({ tags }: { tags: string[] }) => tags.length ? <ul class="tags">{tags.map(x => <li>{t(x as Key)}</li>)}</ul> : null
 
-export function ProfileDialog({ p, where, fuel, lit, action, onClose }: { p: Profile; where?: string; fuel?: number; lit?: boolean; action?: ComponentChildren; onClose: () => void }) {
-  const { run } = useUi()
-  const [reporting, setReporting] = useState(false), [reason, setReason] = useState('')
-  return <Dialog title={p.handle} onClose={onClose}>
-    <div class="who"><Lighter of={p} fuel={fuel} lit={lit} /><div>
-      <RoleTag of={p} />
-      {p.pronouns && <p>{p.pronouns}</p>}{where && <p>{where}</p>}{p.dect && <p>DECT <a class="mono" href={'tel:' + p.dect}>{p.dect}</a></p>}
-    </div></div>
-    {p.bio && <p class="bio">{p.bio}</p>}
-    <Tags tags={p.tags} />
-    {action}
-    {reporting ? <form onSubmit={async e => {
-      e.preventDefault()
-      if (await run(() => api('POST', '/reports', { userId: p.id, reason }), t('reported'))) setReporting(false)
-    }}>
-      <Field label={t('report_reason')}><textarea required minLength={3} maxLength={500} rows={3} value={reason} onInput={e => setReason(e.currentTarget.value)} /></Field>
-      <button>{t('send_report')}</button>
-    </form> : <div class="quiet">
-      <button class="plain" onClick={() => setReporting(true)}><Icon name="flag" size={16} />{t('report')}</button>
-      <button class="plain" onClick={async () => {
-        if (confirm(t('block_confirm', { who: p.handle })) && await run(() => api('POST', '/blocks', { userId: p.id }))) onClose()
-      }}><Icon name="ban" size={16} />{t('block')}</button>
-    </div>}
-  </Dialog>
-}
+/** The card at the top of a profile: lighter, name, and what goes under it. */
+export const Pass = ({ of, lighter, children }: { of: Profile; lighter: ComponentChildren; children?: ComponentChildren }) => <section class="pass"><p class="strip"><span>Model Citizen</span><Art svg={star} /></p>
+  <div class="who me">{lighter}<div><h1>{of.handle}</h1><RoleTag of={of} />{of.pronouns && <p>{of.pronouns}</p>}{children}</div></div></section>
 export const placeOf = (slug: string) => areaName(areaBySlug(slug))

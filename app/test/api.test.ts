@@ -213,6 +213,54 @@ test('"Coming!" once per check-in, and it survives arriving', async () => {
   assert.equal((await b.state()).people[0]!.pinged, true)
 })
 
+test('"Got a light?" needs both at the same spot, counts once, and ends with the check-in', async () => {
+  const { user, here, pushed, db } = setup(), [a, b, c] = ['a1', 'b1', 'c1'].map(user) as [ReturnType<typeof user>, ReturnType<typeof user>, ReturnType<typeof user>]
+  const clink = (from: typeof a, to: typeof a) => from.do('POST', '/clink', { userId: to.id }).then(r => r.status)
+  await here(a)
+  assert.equal(await clink(b, a), 404, 'not checked in')
+  await here(b, 'all', B)
+  assert.equal(await clink(b, a), 404, 'somewhere else')
+  await b.do('POST', '/checkin', { area: A, kind: 'soon', visibility: 'all' })
+  assert.equal(await clink(b, a), 404, 'only on the way')
+  await here(b)
+  await here(c, 'count')
+  assert.equal(await clink(b, c), 404, 'does not reveal who is only counted')
+  assert.equal(await clink(b, a), 200)
+  assert.equal(await clink(b, a), 200)
+  assert.deepEqual(pushed, [[a.id]])
+  assert.deepEqual((await a.state()).clinks.map(p => p.handle), ['b1'])
+  assert.equal((await b.state()).people.find(p => p.id === a.id)!.clinked, true)
+  assert.equal((await a.state()).people.find(p => p.id === b.id)!.clinked, false)
+  await a.do('POST', '/blocks', { userId: b.id })
+  assert.equal(db.get('SELECT count(*) n FROM clinks')!.n, 0)
+  assert.equal(await clink(b, a), 404, 'blocked')
+})
+
+test('a profile page only opens for people who can see that person anyway', async () => {
+  const { user, here, group, db } = setup(), [a, b, c] = ['a1', 'b1', 'c1'].map(user) as [ReturnType<typeof user>, ReturnType<typeof user>, ReturnType<typeof user>]
+  const see = async (from: typeof a, who: typeof a) => (await from.do('GET', '/people/' + who.id)).status
+  assert.equal(await see(a, a), 200, 'yourself')
+  assert.equal(await see(b, a), 404)
+  await here(a, 'count')
+  assert.equal(await see(b, a), 404, 'only counted')
+  await here(a)
+  assert.equal(await see(b, a), 200)
+  await a.do('DELETE', '/checkin')
+  assert.equal(await see(b, a), 404, 'gone again')
+  const g = await group(a, b), page = (await a.do('GET', '/people/' + b.id)).body
+  assert.deepEqual(page.groups, [{ id: g.id, name: 'G', mine: true }])
+  assert.equal(page.board, null, 'no numbers without the ranking')
+  for (const secret of ['password_hash', 'totp_secret', 'created_at', 'quiet_until']) assert.ok(!(secret in page), secret)
+  assert.equal(await see(c, a), 404)
+  await a.do('POST', '/smokes', { n: 2 })
+  await a.do('PUT', '/me/board', { on: true })
+  assert.deepEqual((await c.do('GET', '/people/' + a.id)).body.board, { meets: 0, smokes: 2 })
+  await a.do('POST', '/blocks', { userId: c.id })
+  assert.equal(await see(c, a), 404, 'blocked')
+  db.run('UPDATE users SET suspended = 1 WHERE id = ?', a.id)
+  assert.equal(await see(b, a), 404, 'suspended')
+})
+
 test('alerts reach unmuted members only and are limited under parallel requests', async () => {
   const { db, user, group, pushed } = setup()
   const [a, b, muted, quiet, out, blk] = ['a1', 'b1', 'muted', 'quiet', 'out', 'blk'].map(user) as any[]
@@ -306,6 +354,8 @@ test('own lighters: strictly checked, and seen by everyone who sees the person',
 
   assert.ok(parseDesign(designText(lighterFor('a'))))
   assert.equal(designText(parseDesign('blue.gold.heart.round')!), 'blue.gold.heart.round')
+  for (const ok of ['blue.gold.heart.green', 'blue.gold.heart.round.violet']) assert.equal(designText(parseDesign(ok)!), ok)
+  for (const bad of ['blue.gold.heart.green.round', 'blue.gold.heart.round.round', 'blue.gold.heart.red', 'blue.gold.heart.', 'blue.gold.heart.blue.blue', 'blue.gold.heart.toString']) assert.equal(parseDesign(bad), null, bad)
   // 25 red pixels: two full rows of 11 and three in the third.
   assert.match(lighterShapes(parseDesign(drawn)!, 1, false), /d="M20 129\.27h60\.1v5\.55h-60\.1zM20 134\.73h60\.1v5\.55h-60\.1zM20 140\.18h16\.46v5\.55h-16\.46z"/)
   // A phone still running the old version sends 10 wide drawings. They are kept, not refused.

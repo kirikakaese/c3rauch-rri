@@ -56,7 +56,11 @@ The home screen: a grid of people who are checked in and visible to you, with ha
 
 - Filter by area and tags. Sort by same area first, then most shared tags.
 - A second status, **"Going out in 5"**, announces an intended area before arriving. It expires after 10 minutes unless converted to a check-in.
+- A check-in far from the last one, sooner than anyone can walk (over 2 metres a second in a straight line), asks "Are you really here?" first. The phone works this out from its own last check-in; the server keeps no history for it.
+- Everyone has a profile page (`/app/p/<id>`) with the tabs Profile, Meetups and Stats. The server only returns it to people who can see that person anyway; stats only for people in the ranking.
 - Tapping a card opens the profile with one action: **"Coming!"**. It notifies the other person with your handle. It can be sent once per person per check-in. There is no free-text chat in phase 1.
+- Two people who are both checked in at the same spot see **"Got a light?"** instead: both phones show their lighters meeting. Once per check-in, deleted with it.
+- Everything that moves (flames, smoke, eyes) stops for people who turned off animations. Smoke on the map is as coarse as the counts.
 
 ### Groups and alerts
 

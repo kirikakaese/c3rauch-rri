@@ -13,9 +13,13 @@ const Venue = ({ z }: { z: number }) => <>
   <image href={venue} width={800} height={560} />
   {halls.labels.map(l => <text x={l.x} y={l.y} font-size={(l.text.length > 2 ? 9 : 12) * z}>{l.text}</text>)}
 </>
-const Pin = ({ a, z, r = 9, cls = '', onClick }: { a: Place; z: number; r?: number; cls?: string; onClick?: () => void }) =>
+/** Pixel smoke, one puff per rect. */
+export const Smoke = ({ n }: { n: number }) => <g class="smoke">{Array.from({ length: n }, () => <rect x={-4} y={-4} width={8} height={8} />)}</g>
+/** As coarse as the numbers next to the map, so it says no more than they do. */
+const puffs = (n?: number | '1-2') => !n ? 0 : n === '1-2' ? 2 : n < 10 ? 4 : 7
+const Pin = ({ a, z, r = 9, cls = '', smoke = 0, onClick }: { a: Place; z: number; r?: number; cls?: string; smoke?: number; onClick?: () => void }) =>
   <g class={`pin ${a.hidden ? 'off ' : ''}${cls}`} transform={`translate(${a.x} ${MAP.top - a.y})`} onClick={onClick}>
-    <title>{areaName(a)}</title>{onClick && <circle class="hit" r={16 * z} />}<circle r={r * z} /><text dy={3.6 * z} font-size={(num(a).length > 2 ? 8 : 10) * z}>{num(a)}</text>
+    <title>{areaName(a)}</title>{smoke > 0 && <g transform={`scale(${z})`}><Smoke n={smoke} /></g>}{onClick && <circle class="hit" r={16 * z} />}<circle r={r * z} /><text dy={3.6 * z} font-size={(num(a).length > 2 ? 8 : 10) * z}>{num(a)}</text>
   </g>
 
 // The part with the official areas. The rest of the venue only shows once a spot is there.
@@ -73,7 +77,7 @@ export function VenueMap({ selected, counts, onPick, close = false, places = are
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onTouchStart={pinch} onTouchMove={pinch}
       onWheel={e => { e.preventDefault(); change(Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -100, 100) * (e.ctrlKey ? .01 : .003)), { x: e.clientX, y: e.clientY }) }}>
       <Venue z={z} />
-      {places.map(a => <Pin key={a.slug} a={a} z={z} r={a.slug === selected ? 12 : 9} cls={a.slug === selected ? 'sel' : counts[a.slug] || num(a) === '?' ? 'on' : ''} onClick={() => { if (!moved.current) onPick(a.slug) }} />)}
+      {places.map(a => <Pin key={a.slug} a={a} z={z} smoke={puffs(counts[a.slug])} r={a.slug === selected ? 12 : 9} cls={a.slug === selected ? 'sel' : counts[a.slug] || num(a) === '?' ? 'on' : ''} onClick={() => { if (!moved.current) onPick(a.slug) }} />)}
     </svg>
     {(!close || view) && <div class="zoom">
       {view && <button type="button" class="round" aria-label={t('zoom_reset')} onClick={() => setView(null)}><Icon name="undo" size={20} /></button>}

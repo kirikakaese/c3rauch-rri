@@ -11,7 +11,7 @@ import { ALERT_KEEP, type Db, type Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
 import { live } from './live.ts'
 import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
-import { adminPlaces, adminStats, board, common, defaultCode, flirts, members, news, places, profile, publicStats, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
+import { adminPlaces, adminStats, board, common, defaultCode, flirts, members, news, places, profile, publicStats, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped, person } from './view.ts'
 
 const MIN = 60_000
 const MAX_MEMBERS = 50
@@ -228,6 +228,29 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return ok(c)
   })
 
+  // "Got a light?": only for two people who are both at the same spot right now, once per check-in.
+  api.post('/clink', async c => {
+    const u = c.get('user'), to = text((await body(c)).userId, 36), now = Date.now()
+    limit('clink:' + u.id, 30, 10)
+    const target = visibleCheckin(db, u.id, to)
+    const spot = target && db.get(`SELECT b.area FROM checkins a JOIN checkins b ON a.area = b.area AND a.kind = 'here' AND b.kind = 'here'
+      WHERE a.user_id = ? AND a.expires_at > ? AND b.id = ?`, u.id, now, target.id)
+    if (!spot) throw new Fail(404, 'gone')
+    if (db.run('INSERT INTO clinks VALUES (?,?,?) ON CONFLICT DO NOTHING', target.id, u.id, now)) {
+      notify(u.id, [to], r => ({
+        title: r.lang === 'en' ? `${u.handle}: Got a light?` : `${u.handle}: Feuer?`,
+        body: r.lang === 'en' ? 'Is standing right where you are.' : 'Steht genau da, wo du bist.', url: '/app/', tag: 'clink-' + target.id,
+      }))
+    }
+    return ok(c)
+  })
+
+  api.get('/people/:id', c => {
+    const p = person(db, c.get('user'), c.req.param('id'))
+    if (!p) throw new Fail(404, 'gone')
+    return c.json(p)
+  })
+
   // Groups
   const group = (c: Ctx, ownerOnly = false) => {
     const g = db.get('SELECT g.* FROM groups g JOIN group_members m ON m.group_id = g.id WHERE g.id = ? AND m.user_id = ?',
@@ -419,7 +442,8 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
         callOff(me, 'sender_id = ? AND group_id = ?', id, g.id)
         leaveGroup(db, g.id, id)
       }
-      db.run('DELETE FROM pings WHERE (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?)) OR (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?))', me, id, id, me)
+      for (const table of ['pings', 'clinks'])
+        db.run(`DELETE FROM ${table} WHERE (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?)) OR (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?))`, me, id, id, me)
     })
     return ok(c)
   })

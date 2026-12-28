@@ -8,6 +8,12 @@ export const COLORS = {
 export type Color = keyof typeof COLORS
 export const CAPS = { steel: '#a5a9b0', gold: '#d3a53a', copper: '#c0714a', black: '#3a3d44' }
 export type Cap = keyof typeof CAPS
+/** Foot, lower part, middle, tip. */
+export const FLAMES = {
+  fire: ['#4d8dff', '#ffb347', '#ffd879', '#ff8a2b'], blue: ['#2b4bd6', '#3f9bff', '#a5dcff', '#4d6dff'], green: ['#1b9494', '#4fd06a', '#c6f59a', '#2f9a5f'],
+  pink: ['#7f62c4', '#ff7eb0', '#ffc4dc', '#ea4c93'], violet: ['#2f4fd0', '#a47cff', '#d9c4ff', '#7f4fe0'], white: ['#7fa4d8', '#dfe8f5', '#ffffff', '#b9c6da'],
+}
+export type Flame = keyof typeof FLAMES
 export const PATTERNS = {
   plain: '',
   stripes: '<path fill="#fff" opacity=".85" d="M20 150l60-34v14l-60 34zM20 174l60-34v7l-60 34z"/>',
@@ -21,18 +27,18 @@ export const PATTERNS = {
 export type Pattern = keyof typeof PATTERNS
 
 /** `art` is a sticker name or a drawing: one character per pixel, a digit for a colour, "-" for empty. */
-export type Design = { color: Color; cap: Cap; art: string; round?: boolean }
+export type Design = { color: Color; cap: Cap; art: string; round?: boolean; flame?: Flame }
 // The body is 60 wide, so the pixels are a little under 6. The drawing sits around the middle of the body, like the stickers.
 export const COLS = 11, ROWS = 12, PIXEL = 60 / COLS, TOP = 162 - ROWS * PIXEL / 2, BLANK = '-'.repeat(COLS * ROWS)
 /** Drawings were 10 wide at first. This adds the empty column on the right; anything else comes back unchanged. */
 export const widened = (design: string) => design.replace(/(?<=\.)[-\d]{120}(?=\.|$)/, art => art.replace(/.{10}/g, '$&-'))
 export const isDrawing = (art: string) => /^[-\d]+$/.test(art) && art.length === BLANK.length
-export const designText = (d: Design) => `${d.color}.${d.cap}.${d.art}${d.round ? '.round' : ''}`
+export const designText = (d: Design) => `${d.color}.${d.cap}.${d.art}${d.round ? '.round' : ''}${d.flame && d.flame !== 'fire' ? '.' + d.flame : ''}`
 /** Reads a saved design. Anything unknown gives null, so nothing a user sends reaches the SVG as text. */
 export function parseDesign(s: string): Design | null {
-  const [color = '', cap = '', art = '', round, ...rest] = s.split('.')
-  return !rest.length && (round === undefined || round === 'round') && Object.hasOwn(COLORS, color) && Object.hasOwn(CAPS, cap) && (Object.hasOwn(PATTERNS, art) || isDrawing(art))
-    ? { color: color as Color, cap: cap as Cap, art, ...(round && { round: true }) } : null
+  const [color = '', cap = '', art = '', ...more] = s.split('.'), round = more[0] === 'round' && more.shift(), [flame, ...rest] = more
+  return !rest.length && (flame === undefined || Object.hasOwn(FLAMES, flame)) && Object.hasOwn(COLORS, color) && Object.hasOwn(CAPS, cap) && (Object.hasOwn(PATTERNS, art) || isDrawing(art))
+    ? { color: color as Color, cap: cap as Cap, art, ...(round && { round: true }), ...(flame && { flame: flame as Flame }) } : null
 }
 const px = (n: number) => Math.round(n * 100) / 100
 const drawing = (art: string) => Object.values(COLORS).map((c, i) => {
@@ -68,23 +74,25 @@ export const lighterDefs = (colors = Object.keys(COLORS) as Color[]) => colors.m
     + gradient(`e-${n}`, 'x2="1"', [[0, mix(c, 0, .45)], [.2, mix(c, 255, .34)], [.6, mix(c, 255, .22)], [1, mix(c, 0, .45)]])
 }).join('')
   + Object.entries(CAPS).map(([n, c]) => gradient(`m-${n}`, 'x2="1"', [[0, mix(c, 0, .45)], [.18, mix(c, 255, .75)], [.34, c], [.62, mix(c, 255, .5)], [1, mix(c, 0, .55)]])).join('')
-  + gradient('l-flame', 'x1="0" y1="1" x2="0" y2="0"', [[0, '#4d8dff', .85], [.16, '#ffb347'], [.55, '#ffd879'], [1, '#ff8a2b', .9]])
-  + '<radialGradient id="l-glow"><stop offset="0" stop-color="#ffb45c" stop-opacity=".55"/><stop offset="1" stop-color="#ffb45c" stop-opacity="0"/></radialGradient>'
+  + Object.entries(FLAMES).map(([n, [foot, low, mid, tip]]) => gradient(`f-${n}`, 'x1="0" y1="1" x2="0" y2="0"', [[0, foot, .85], [.16, low], [.55, mid], [1, tip, .9]])
+    + `<radialGradient id="g-${n}"><stop offset="0" stop-color="${low}" stop-opacity=".55"/><stop offset="1" stop-color="${low}" stop-opacity="0"/></radialGradient>`).join('')
   + '<clipPath id="l-body"><rect x="20" y="92" width="60" height="142" rx="13"/></clipPath><clipPath id="l-round"><path d="M20 92h60v134q0 8-30 8t-30-8z"/></clipPath>'
 
 // Two tops: a flat lighter with a hood, and a round one with a slim chimney, a big wheel and a coloured thumb lever.
-const flatTop = (cap: Cap) => '<path d="M34 38h12v14H34z" fill="#8b8f96"/><circle cx="64" cy="42" r="14" fill="#2b2d31"/><circle cx="64" cy="42" r="12.5" fill="none" stroke="#9a9ea5" stroke-width="3" stroke-dasharray="2 2"/><circle cx="64" cy="42" r="5" fill="#74787f"/>'
+const flatTop = (cap: Cap) => '<path d="M34 38h12v14H34z" fill="#8b8f96"/><circle cx="64" cy="42" r="14" fill="#2b2d31"/><circle cx="64" cy="42" r="12.5" fill="none" stroke="#9a9ea5" stroke-width="3" stroke-dasharray="2 2" class="wheel"/><circle cx="64" cy="42" r="5" fill="#74787f"/>'
   + `<path d="M74 54h11q3 0 3 3v8q0 3-3 3H74z" fill="#1d1e21"/><path d="M26 60q0-10 9-11l26 6q13 3 13 9v32H26z" fill="url(#m-${cap})"/><path d="M34 62h10M34 69h10" stroke="#3b3e44" stroke-width="2.6" stroke-linecap="round"/>`
 const roundTop = (cap: Cap, color: Color) => `<path d="M62 76V62q10-10 25-8 5 1 4 6-3 10-13 16z" fill="${mix(COLORS[color], 0, .3)}"/><path d="M67 62q8-6 19-5" stroke="#fff" stroke-opacity=".35" stroke-width="2.4" fill="none" stroke-linecap="round"/>`
-  + '<circle cx="61" cy="50" r="16" fill="#2b2d31"/><circle cx="61" cy="50" r="14.2" fill="none" stroke="#9a9ea5" stroke-width="3.4" stroke-dasharray="1.6 1.6"/><circle cx="61" cy="50" r="8.5" fill="#8b8f96"/><circle cx="61" cy="50" r="3" fill="#3b3e44"/>'
+  + '<circle cx="61" cy="50" r="16" fill="#2b2d31"/><circle cx="61" cy="50" r="14.2" fill="none" stroke="#9a9ea5" stroke-width="3.4" stroke-dasharray="1.6 1.6" class="wheel"/><circle cx="61" cy="50" r="8.5" fill="#8b8f96"/><circle cx="61" cy="50" r="3" fill="#3b3e44"/>'
   + `<path d="M31 78V41q0-4 4-4h10q4 0 4 4v37z" fill="url(#m-${cap})"/><circle cx="40" cy="49" r="2.4" fill="#3b3e44"/><circle cx="40" cy="58" r="2.4" fill="#3b3e44"/>`
   + `<path d="M22 80q0-6 6-6h44q6 0 6 6v14H22z" fill="url(#m-${cap})"/><path d="M22 86h56" stroke="#000" stroke-opacity=".28" stroke-width="2"/>`
 
 export const LIGHTER_BOX = '0 -50 100 290'
-/** `fuel` runs from 0 to 1. A lit lighter means "here now". */
-export function lighterShapes({ color, cap, art, round }: Design, fuel: number, lit: boolean) {
+/** Fly off the wheel when a lighter is lit. */
+export const SPARKS = '<path class="sparks" fill="#ffd879" d="M20 6h7v7h-7zM36-8h5v5h-5zM58-2h7v7h-7zM78 8h5v5h-5zM88 24h6v6h-6zM12 24h5v5h-5z"/>'
+/** `fuel` runs from 0 to 1, the flame shrinks with it. A lit lighter means "here now". */
+export function lighterShapes({ color, cap, art, round, flame = 'fire' }: Design, fuel: number, lit: boolean) {
   const top = Math.round(100 + (1 - Math.max(0, Math.min(1, fuel))) * 122)
-  return (lit ? '<g class="flame"><ellipse cx="40" cy="0" rx="58" ry="50" fill="url(#l-glow)"/><path d="M40 34C24 28 25 8 33-8 38-18 40-28 40-42c9 14 18 26 18 46 0 16-7 27-18 30z" fill="url(#l-flame)"/><path d="M41 32c-7-3-8-14-3-24 5 6 9 12 9 18 0 3-2 5-6 6z" fill="#fff6dc" opacity=".85"/></g>' : '')
+  return (lit ? `<g class="flame"><g transform="translate(40 34) scale(${px(.55 + .45 * Math.max(0, Math.min(1, fuel)))}) translate(-40 -34)"><ellipse cx="40" cy="0" rx="58" ry="50" fill="url(#g-${flame})"/><path d="M40 34C24 28 25 8 33-8 38-18 40-28 40-42c9 14 18 26 18 46 0 16-7 27-18 30z" fill="url(#f-${flame})"/><path d="M41 32c-7-3-8-14-3-24 5 6 9 12 9 18 0 3-2 5-6 6z" fill="#fff6dc" opacity=".85"/></g></g>` : '')
     + (round ? roundTop(cap, color) : flatTop(cap))
     + `<g clip-path="url(#${round ? 'l-round' : 'l-body'})"><path d="M20 92h60v142H20z" fill="url(#e-${color})"/><path d="M20 ${top}h60v140H20z" fill="url(#l-${color})"/><ellipse cx="50" cy="${top}" rx="30" ry="2.6" fill="${mix(COLORS[color], 255, .45)}"/>${isDrawing(art) ? drawing(art) : PATTERNS[art as Pattern]}`
     + '<rect x="27" y="98" width="6" height="128" rx="3" fill="#fff" opacity=".34"/><path d="M72 98h2v128h-2z" fill="#fff" opacity=".14"/><path d="M20 224h60v10H20z" opacity=".28"/><path d="M20 92h60v5H20z" opacity=".25"/></g>'

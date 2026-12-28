@@ -22,5 +22,16 @@
     "- The check-in slider moved from Home into the check-in sheet, so it's one step less.",
     "- Posts in the news are folded. Tap one to read all of it.",
     "- The eyes on Home are watching you."
+  ] },
+  { "version": "2.2", "title": "It's alive!", "body": [
+    "- Got a light? Tap someone who is at your spot and clink lighters. Both phones light up.",
+    "- Real profile pages: tap anyone for their profile, meetups and stats. Stats only show for people who joined the ranking.",
+    "- Checked in at one end of the venue and a minute later at the other? Kippr asks if you're really there.",
+    "- Pick your flame colour in the lighter editor: fire, blue, green, pink, violet or white.",
+    "- Flames flicker, burn down with your time, and the wheel sparks when you check in.",
+    "- People pop up when they come out and leave in a puff of smoke.",
+    "- Smoke rises from spots with people on the map. More people, more smoke.",
+    "- The eyes on Home blink, and get sleepy late at night.",
+    "- The Areas tab is called Map now."
   ] }
 ]

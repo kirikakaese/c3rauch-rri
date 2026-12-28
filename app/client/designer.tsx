@@ -1,5 +1,5 @@
 import { useRef, useState } from 'preact/hooks'
-import { BLANK, CAPS, type Cap, type Color, COLORS, COLS, type Design, designText, isDrawing, lighterFor, PATTERNS, ROWS } from '../shared/lighter.ts'
+import { BLANK, CAPS, type Cap, type Color, COLORS, COLS, type Design, designText, type Flame, FLAMES, isDrawing, lighterFor, PATTERNS, ROWS } from '../shared/lighter.ts'
 import { api, go, useLive, useUi } from './app.ts'
 import { type Key, t } from './i18n.ts'
 import { Icon } from './icons.tsx'
@@ -73,6 +73,7 @@ export function LighterForm() {
         <button type="button" disabled={drawing === BLANK} onClick={() => { remember(); show(BLANK) }}><Icon name="trash" />{t('clear')}</button></div>
       <p class="hint">{t('draw_hint')}</p>
     </>}
+    <Swatches legend={t('l_flame')} value={d.flame ?? 'fire'} onChange={f => setD({ ...d, flame: f as Flame })} options={Object.entries(FLAMES).map(([id, [, low]]) => ({ id, label: t(id === 'fire' ? 'l_fire' : `c_${id}` as Key), fill: low! }))} />
     <fieldset><legend>{t('l_art')}</legend><div class="chips">
       <label class="pick"><input type="radio" name="art" checked={draws} onChange={() => setD({ ...d, art: drawing })} /><span>{t('draw')}</span></label>
       {Object.keys(PATTERNS).map(a => <label class="pick"><input type="radio" name="art" checked={d.art === a} onChange={() => setD({ ...d, art: a })} /><span>{t(`a_${a}` as Key)}</span></label>)}

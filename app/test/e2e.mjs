@@ -95,7 +95,7 @@ try {
   // Paint a stroke with a finger, a pixel by keyboard, undo one, save.
   await a.page.getByRole('link', { name: 'Feuerzeug gestalten' }).first().click()
   await a.page.getByLabel('Selbst malen').check()
-  await a.page.getByLabel('Violett').first().check()
+  await a.page.locator('fieldset', { hasText: 'Stift' }).getByLabel('Violett').check()
   const canvas = a.page.locator('.canvas'), box = await canvas.boundingBox()
   const at = (x, y) => [box.x + (x + .5) * box.width / 11, box.y + (y + .5) * box.height / 12]
   await a.page.mouse.move(...at(1, 1))
@@ -116,6 +116,9 @@ try {
   await a.shot('lighter')
   await a.page.getByLabel('Rund', { exact: true }).check()
   await a.shot('lighter-round')
+  await a.page.locator('fieldset', { hasText: 'Flamme' }).getByLabel('Violett').check()
+  await a.page.locator('.stage [fill="url(#f-violet)"]').waitFor()
+  await a.shot('lighter-flame')
   await a.tap('Speichern')
   await a.page.locator('.who .lighter path[fill="#7f62c4"]').waitFor()
 
@@ -206,14 +209,14 @@ try {
   await b.shot('person')
   await b.tap('Coming!')
   await b.page.getByRole('button', { name: 'Announced' }).waitFor()
-  await b.tap('Close')
+  await b.tap('Back')
   await a.page.getByText('ash_ley kommt zu dir').waitFor()
   await a.page.locator('.tile', { hasText: 'ash_ley' }).waitFor()
   await a.page.setViewportSize({ width: 360, height: 740 })
   await a.shot('now-small')
   await a.page.setViewportSize({ width: 390, height: 844 })
   await a.shot('now')
-  await a.nav('Bereiche')
+  await a.nav('Map')
   await a.shot('areas')
 
   // The map zooms with two fingers around the point between them, then one finger moves it. A tap still picks an area.
@@ -313,6 +316,13 @@ try {
   await b.tap('Check in')
   await b.page.getByRole('dialog').getByLabel('Count only').check()
   await b.slide('Slide to check in')
+  // B was at area 8 a moment ago, on the other side of the venue.
+  await b.page.getByText('Are you really here?').waitFor()
+  await b.shot('too-fast')
+  await b.tap('No')
+  await b.page.getByText('Are you really here?').waitFor({ state: 'detached' })
+  await b.slide('Slide to check in')
+  await b.tap('Yes, I am')
   await b.page.getByText('Nobody visible outside').waitFor() // B's own check-in is not "someone"
   await a.page.getByText('Es ist jemand draußen').waitFor()
   await a.shot('hidden')
@@ -331,6 +341,32 @@ try {
   await b.page.getByRole('button', { name: 'Check in' }).waitFor()
   assert.equal(await b.page.getByRole('dialog').count(), 0)
   await a.page.getByText('Niemand Sichtbares draußen').waitFor()
+
+  // Both at the same spot: "Got a light?" shows up on both phones, once.
+  await a.tap('Einchecken')
+  await a.slide('Schieben zum Einchecken')
+  await b.tap('Check in')
+  await b.page.getByRole('dialog').getByLabel('Everyone', { exact: true }).check()
+  await b.slide('Slide to check in')
+  await b.page.locator('.tile', { hasText: 'kippe' }).click()
+  await b.tap('Got a light?')
+  await b.page.getByText('You clink lighters with kippe.').waitFor()
+  await a.page.getByText('ash_ley steht bei dir').waitFor()
+  await a.shot('clink')
+  await a.tap('Zurück anstoßen')
+  await b.tap('Cheers')
+  await b.page.getByText('kippe is right here').waitFor({ timeout: 15_000 })
+  await b.tap('Cheers')
+  assert.ok(await b.page.getByRole('button', { name: 'Already clinked' }).isDisabled())
+  for (const [tab, name] of [['Meetups', 'meets'], ['Stats', 'stats'], ['Profile', 'about']]) {
+    await b.page.getByLabel(tab, { exact: true }).check()
+    await b.shot('profile-' + name)
+  }
+  await b.tap('Back')
+  for (const [x, out, skip] of [[a, 'Schieben zum Auschecken', 'Nicht zählen'], [b, 'Slide to check out', 'Do not count']]) {
+    await x.slide(out)
+    await x.tap(skip)
+  }
 
   // Sign out, then back in with the passkey.
   await a.nav('Ich')
@@ -480,7 +516,7 @@ try {
   await a.page.locator('.board').getByText('boss').waitFor()
   await a.shot('board')
   // A suggests a spot on the map, C approves it from the bell, B checks in there, C closes it again.
-  await a.nav('Bereiche')
+  await a.nav('Map')
   await a.tap('Platz vorschlagen')
   await a.page.getByLabel('Name').fill('Innenhof')
   await a.page.getByLabel(/^Wo genau/).fill('Draußen neben der Rampe')
@@ -515,8 +551,9 @@ try {
   await b.page.goto(ORIGIN + '/app/a/spot-1')
   await b.page.getByRole('slider', { name: 'Slide to check in' }).waitFor()
   await b.slide('Slide to check in')
+  await b.tap('Yes, I am')
   await b.page.getByRole('heading', { name: 'Courtyard' }).waitFor()
-  await a.nav('Bereiche')
+  await a.nav('Map')
   await a.shot('areas-spots')
   // The same pages on a laptop.
   await c.page.setViewportSize({ width: 1280, height: 800 })

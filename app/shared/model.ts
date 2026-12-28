@@ -49,7 +49,9 @@ export type Smokes = {
 export const EVENT_DAYS = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30']
 export type Wrapped = { days: { day: string; n: number }[]; all: number | null; spot: { area: string; n: number } | null; checkins: number; alerts: number; coming: number; meets: number }
 export type Checkin = { id: string; area: string; kind: 'here' | 'soon'; visibility: Visibility; expiresAt: number }
-export type Person = Profile & { area: string; kind: 'here' | 'soon'; expiresAt: number; pinged: boolean }
+export type Person = Profile & { area: string; kind: 'here' | 'soon'; expiresAt: number; pinged: boolean; clinked: boolean }
+/** A profile with what the viewer has in common with them. `board` only for people who take part in the ranking. */
+export type PersonPage = Profile & { groups: { id: string; name: string; mine: boolean }[]; board: { meets: number; smokes: number } | null }
 export type Alert = {
   id: string; groupId: string; groupName: string; area: string; startsAt: number; mine: boolean
   /** A meetup for later. Everyone in the group sees who is coming; for alerts only the sender does. */
@@ -69,7 +71,7 @@ export type State = {
   me: Me; checkin: Checkin | null
   /** 0, "1-2" for small counts so nobody is exposed, or the exact number. */
   counts: Record<string, number | '1-2'>
-  people: Person[]; pings: Profile[]; alerts: Alert[]
+  people: Person[]; pings: Profile[]; clinks: (Profile & { at: number })[]; alerts: Alert[]
   groups: { id: string; name: string; muted: boolean; owner: boolean }[]
 }
 /** Public: whether the app works. No names, only how many are connected. */
