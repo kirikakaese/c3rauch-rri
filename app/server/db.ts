@@ -69,6 +69,12 @@ CREATE TABLE IF NOT EXISTS smokes (
 CREATE TABLE IF NOT EXISTS tally (
   user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (user_id, what)
 ) STRICT;
+-- The news feed. No user_id: a post for everyone. from_id: whose action caused it, so that blocks apply.
+CREATE TABLE IF NOT EXISTS notices (
+  id TEXT PRIMARY KEY, user_id TEXT REFERENCES users ON DELETE CASCADE, from_id TEXT REFERENCES users ON DELETE CASCADE,
+  title TEXT NOT NULL, body TEXT NOT NULL, url TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER
+) STRICT;
+CREATE INDEX IF NOT EXISTS notices_user ON notices(user_id, created_at);
 CREATE TABLE IF NOT EXISTS reports (
   id TEXT PRIMARY KEY, user_id TEXT REFERENCES users ON DELETE SET NULL, handle TEXT NOT NULL,
   reporter_id TEXT REFERENCES users ON DELETE CASCADE, reason TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -85,6 +91,8 @@ export function openDb(path: string) {
     raw.exec("ALTER TABLE users ADD COLUMN lighter TEXT NOT NULL DEFAULT ''")
   if (!raw.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'wrapped'))
     raw.exec('ALTER TABLE users ADD COLUMN wrapped INTEGER NOT NULL DEFAULT 0')
+  if (!raw.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'news_seen'))
+    raw.exec('ALTER TABLE users ADD COLUMN news_seen INTEGER NOT NULL DEFAULT 0')
   // planned: 0 = alert, 1 = meetup still to be announced shortly before, 2 = already announced.
   if (!raw.prepare('PRAGMA table_info(alerts)').all().some(c => c.name === 'planned'))
     raw.exec('ALTER TABLE alerts ADD COLUMN planned INTEGER NOT NULL DEFAULT 0')
@@ -120,6 +128,7 @@ export function cleanup(db: Db, now = Date.now()) {
   db.run('DELETE FROM checkins WHERE expires_at <= ?', now)
   db.run('DELETE FROM sessions WHERE expires_at <= ?', now)
   db.run('DELETE FROM invites WHERE expires_at <= ?', now)
+  db.run('DELETE FROM notices WHERE expires_at <= ?', now)
   db.run('DELETE FROM alerts WHERE CASE WHEN planned THEN starts_at ELSE created_at END <= ?', now - ALERT_KEEP)
   db.run('DELETE FROM reports WHERE created_at <= ?', now - 30 * 86400_000)
 }

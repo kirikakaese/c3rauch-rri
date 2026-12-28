@@ -4,7 +4,7 @@ import { begin, go, type Ui, UiContext, useLive, useRoute } from './app.ts'
 import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
 import { LighterForm } from './designer.tsx'
 import { errorText, type Key, lang, setLang, t } from './i18n.ts'
-import { Admin, AlertPage, AreaLanding, Areas, Group, Groups, Invite, MePage, Now, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
+import { Admin, AlertPage, AreaLanding, Areas, Group, Groups, Invite, MePage, News, Now, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
 import * as push from './push.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { Defs, Link } from './ui.tsx'
@@ -60,6 +60,7 @@ function App() {
     if (path === '/groups') return <Groups />
     if (a === 'groups' && b) return <Group key={b} id={b} />
     if (a === 'i' && b) return <Invite token={b} />
+    if (path === '/news') return <News />
     if (path === '/stats/wrapped') return <WrappedPage />
     if (path === '/stats') return <Stats />
     if (path === '/me') return <MePage />

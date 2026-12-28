@@ -43,7 +43,10 @@ export type Alert = {
   planned: boolean
   sender: Profile; myAnswer: Answer | null; answers: { handle: string; lighter: string; answer: Answer }[]
 }
+/** `team` marks a post from the moderators to everyone. */
+export type Notice = { id: string; team: boolean; title: string; body: string; url: string; createdAt: number; unread: boolean }
 export type State = {
+  unread: number
   me: Me; checkin: Checkin | null
   /** 0, "1-2" for small counts so nobody is exposed, or the exact number. */
   counts: Record<string, number | '1-2'>

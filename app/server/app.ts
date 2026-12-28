@@ -5,11 +5,11 @@ import { designText, isDrawing, parseDesign } from '../shared/lighter.ts'
 import { ALL_TAGS, ANSWERS, DURATIONS, MAX_TAGS, VISIBILITIES } from '../shared/model.ts'
 import { authRoutes, findSession, leaveGroup } from './auth.ts'
 import { Busy, token } from './crypto.ts'
-import type { Db, Row } from './db.ts'
+import { ALERT_KEEP, type Db, type Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
 import { live } from './live.ts'
 import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
-import { counts, flirts, members, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
+import { counts, flirts, members, news, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
 
 const MIN = 60_000
 const MAX_MEMBERS = 50
@@ -67,7 +67,17 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (!a) throw new Fail(400, 'bad_area')
     return a
   }
-  const notify = (ids: string[], message: (u: Row) => Message) => { void push(ids, message).catch(e => console.error('push', e)) }
+  /** Puts a message into the feed of these people and sends it to their phones. */
+  const notify = (from: string | null, ids: string[], message: (u: Row) => Message, keep = ALERT_KEEP) => {
+    const now = Date.now()
+    for (const id of ids) {
+      const r = db.get('SELECT * FROM users WHERE id = ?', id)
+      if (!r) continue
+      const m = message(r)
+      db.run('INSERT INTO notices VALUES (?,?,?,?,?,?,?,?)', randomUUID(), id, from, m.title, m.body, m.url, now, now + keep)
+    }
+    void push(ids, message).catch(e => console.error('push', e))
+  }
   const reachable = (viewer: string, id: string) => db.get(`SELECT 1 FROM users u WHERE ${REACHABLE} AND u.id = ?`, viewer, viewer, id)
   const ok = (c: Ctx) => { changed(); return c.json({ ok: true }) }
 
@@ -97,6 +107,12 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.put('/me/quiet', async c => {
     const minutes = oneOf((await body(c)).minutes, [0, 60, 240, 600])
     db.run('UPDATE users SET quiet_until = ? WHERE id = ?', minutes ? Date.now() + minutes * MIN : 0, c.get('user').id)
+    return ok(c)
+  })
+
+  api.get('/news', c => c.json(news(db, c.get('user'))))
+  api.put('/news/seen', c => {
+    db.run('UPDATE users SET news_seen = ? WHERE id = ?', Date.now(), c.get('user').id)
     return ok(c)
   })
 
@@ -166,7 +182,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (!target) throw new Fail(404, 'gone')
     if (db.run('INSERT INTO pings VALUES (?,?) ON CONFLICT DO NOTHING', target.id, u.id)) {
       tally(db, u.id, 'coming')
-      notify([to], r => ({
+      notify(u.id, [to], r => ({
         title: r.lang === 'en' ? `${u.handle} is coming` : `${u.handle} kommt`,
         body: r.lang === 'en' ? 'Stay where you are.' : 'Bleib, wo du bist.', url: '/app/', tag: 'ping-' + target.id,
       }))
@@ -265,7 +281,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       SELECT 1 FROM alerts WHERE group_id = ? AND sender_id = ? AND created_at > ? AND NOT planned)`,
       randomUUID(), g.id, u.id, a.slug, now + (inFive ? 5 * MIN : 0), now, g.id, u.id, now - ALERT_GAP)) throw new Fail(429, 'alert_too_soon')
     tally(db, u.id, 'alert')
-    notify(listeners(u.id, g.id), r => {
+    notify(u.id, listeners(u.id, g.id), r => {
       const en = r.lang === 'en'
       return {
         title: en ? `${u.handle} is going for a smoke` : `${u.handle} geht eine rauchen`,
@@ -299,13 +315,13 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     limit('plan:' + u.id, 10, 60)
     if (db.get('SELECT count(*) n FROM alerts WHERE group_id = ? AND sender_id = ? AND planned AND starts_at > ?', g.id, u.id, now)!.n >= 3) throw new Fail(409, 'too_many_plans')
     db.run('INSERT INTO alerts VALUES (?,?,?,?,?,?,?)', plan.id, g.id, u.id, plan.area, plan.starts_at, now, plan.starts_at < now + 15 * MIN ? 2 : 1)
-    notify(listeners(u.id, g.id), meet(plan, en => en ? `${u.handle} is planning a smoke` : `${u.handle} plant eine Raucherpause`))
+    notify(u.id, listeners(u.id, g.id), meet(plan, en => en ? `${u.handle} is planning a smoke` : `${u.handle} plant eine Raucherpause`))
     return ok(c)
   })
   api.delete('/plans/:id', c => {
     const u = c.get('user'), plan = db.get('SELECT * FROM alerts WHERE id = ? AND sender_id = ? AND planned', c.req.param('id'), u.id)
     if (!plan) throw new Fail(404, 'gone')
-    if (plan.starts_at > Date.now()) notify(coming(plan), meet(plan, en => en ? `${u.handle} cancelled the meetup` : `${u.handle} hat das Treffen abgesagt`))
+    if (plan.starts_at > Date.now()) notify(u.id, coming(plan), meet(plan, en => en ? `${u.handle} cancelled the meetup` : `${u.handle} hat das Treffen abgesagt`))
     db.run('DELETE FROM alerts WHERE id = ?', plan.id)
     return ok(c)
   })
@@ -313,7 +329,8 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   const remind = (now = Date.now()) => {
     for (const plan of db.all('SELECT a.* FROM alerts a JOIN users u ON u.id = a.sender_id WHERE a.planned = 1 AND a.starts_at <= ? AND u.suspended = 0', now + 10 * MIN)) {
       db.run('UPDATE alerts SET planned = 2 WHERE id = ?', plan.id)
-      if (plan.starts_at > now) notify([plan.sender_id, ...coming(plan)], meet(plan, en => en ? 'Your smoke is coming up' : 'Gleich geht ihr eine rauchen'))
+      changed()
+      if (plan.starts_at > now) notify(plan.sender_id, [plan.sender_id, ...coming(plan)], meet(plan, en => en ? 'Your smoke is coming up' : 'Gleich geht ihr eine rauchen'))
     }
   }
 
@@ -372,10 +389,32 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     db.run('DELETE FROM reports WHERE id = ?', c.req.param('id'))
     return c.json({ ok: true })
   })
+  api.post('/admin/news', async c => {
+    const b = await body(c), title = text(b.title, 80, 1), id = randomUUID(), loud = oneOf(b.push, [true, false])
+    if (typeof b.body !== 'string') throw new Fail(400, 'bad_request')
+    const lines = b.body.split(/\r?\n/).map(l => text(l, 2000)).join('\n').trim() // text() alone would flatten the paragraphs
+    if (lines.length > 2000) throw new Fail(400, 'bad_request')
+    db.run('INSERT INTO notices VALUES (?,NULL,NULL,?,?,?,?,NULL)', id, title, lines, '', Date.now())
+    if (loud) void (async () => {
+      const ids = db.all('SELECT DISTINCT s.user_id id FROM push_subscriptions p JOIN sessions s ON s.id = p.session_id').map(r => r.id as string)
+      // In portions, so that hundreds of phones do not mean hundreds of connections at once.
+      for (let i = 0; i < ids.length; i += 25) await push(ids.slice(i, i + 25), () => ({ title, body: lines.slice(0, 200), url: '/app/news', tag: 'news-' + id }))
+    })().catch(e => console.error('push', e))
+    return ok(c)
+  })
+  api.delete('/admin/news/:id', c => {
+    db.run('DELETE FROM notices WHERE id = ? AND user_id IS NULL', c.req.param('id'))
+    return ok(c)
+  })
   // Keeps the colours: only the drawing goes.
   api.delete('/admin/users/:id/drawing', c => {
     const id = c.req.param('id'), d = parseDesign(db.get('SELECT lighter FROM users WHERE id = ?', id)?.lighter ?? '')
-    if (d && isDrawing(d.art)) db.run('UPDATE users SET lighter = ? WHERE id = ?', designText({ ...d, art: 'plain' }), id)
+    if (d && isDrawing(d.art)) {
+      db.run('UPDATE users SET lighter = ? WHERE id = ?', designText({ ...d, art: 'plain' }), id)
+      notify(null, [id], r => r.lang === 'en'
+        ? { title: 'Your drawing was removed', body: 'The moderators removed the drawing on your lighter. Colours and account stay.', url: '/app/me/lighter', tag: 'moderation' }
+        : { title: 'Dein Bild wurde entfernt', body: 'Die Moderation hat das Bild auf deinem Feuerzeug entfernt. Farben und Konto bleiben.', url: '/app/me/lighter', tag: 'moderation' }, 7 * 1440 * MIN)
+    }
     return ok(c)
   })
   api.put('/admin/users/:id', async c => {

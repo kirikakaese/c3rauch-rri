@@ -3,7 +3,7 @@ import { BLANK, CAPS, type Cap, type Color, COLORS, COLS, type Design, designTex
 import { api, go, useLive, useUi } from './app.ts'
 import { type Key, t } from './i18n.ts'
 import { Icon } from './icons.tsx'
-import { designOf, Lighter, Link } from './ui.tsx'
+import { Choice, designOf, Lighter, Link } from './ui.tsx'
 
 const colors = Object.keys(COLORS) as Color[]
 
@@ -66,6 +66,7 @@ export function LighterForm() {
         setD(x => ({ ...x, art: put(x.art) }))
       }} />}
     </div>
+    <Choice legend={t('l_shape')} value={d.round ? 'round' : 'flat'} onChange={v => setD({ ...d, round: v === 'round' })} options={[{ value: 'flat', label: t('l_flat') }, { value: 'round', label: t('l_round') }]} />
     {draws && <>
       <Swatches legend={t('brush')} value={brush === '-' ? '-' : colors[+brush]!} onChange={c => setBrush(c === '-' ? '-' : String(colors.indexOf(c as Color)))} options={[...palette, { id: '-', label: t('eraser'), fill: '' }]} />
       <div class="two"><button type="button" disabled={!history.length} onClick={() => { show(history.at(-1)!); setHistory(history.slice(0, -1)) }}><Icon name="undo" />{t('undo')}</button>

@@ -1,5 +1,5 @@
 // Everything one person may see about others is decided here, for the API and the live stream alike.
-import type { Alert, Me, Person, Profile, Smokes, State, Wrapped } from '../shared/model.ts'
+import type { Alert, Me, Notice, Person, Profile, Smokes, State, Wrapped } from '../shared/model.ts'
 import { EVENT_DAYS } from '../shared/model.ts'
 import type { Db, Row } from './db.ts'
 
@@ -81,6 +81,13 @@ export function wrapped(db: Db, userId: string): Wrapped {
   }
 }
 
+export const news = (db: Db, me: Row, now = Date.now()): Notice[] => db.all(
+  `SELECT n.* FROM notices n LEFT JOIN users u ON u.id = n.from_id
+   WHERE (n.user_id = ? OR n.user_id IS NULL) AND (n.expires_at IS NULL OR n.expires_at > ?)
+   AND (n.from_id IS NULL OR (${REACHABLE})) ORDER BY n.created_at DESC LIMIT 100`, me.id, now, me.id, me.id,
+).map(n => ({ id: n.id, team: !n.user_id, title: n.title, body: n.body, url: n.url, createdAt: n.created_at,
+  unread: n.created_at > Math.max(me.news_seen, me.created_at) }))
+
 export function state(db: Db, me: Row, shared: State['counts'], admins: Set<string>): State {
   const now = Date.now(), v = me.id as string, f = flirts(me)
   const mine = new Set(JSON.parse(me.tags) as string[])
@@ -113,6 +120,7 @@ export function state(db: Db, me: Row, shared: State['counts'], admins: Set<stri
   }))
 
   return {
+    unread: news(db, me, now).filter(n => n.unread).length,
     me: toMe(me, admins),
     checkin: own ? { id: own.id, area: own.area, kind: own.kind, visibility: own.visibility, expiresAt: own.expires_at } : null,
     counts: shared, people, alerts,

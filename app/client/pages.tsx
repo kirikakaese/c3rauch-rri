@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { isDrawing } from '../shared/lighter.ts'
-import type { Alert, Answer, Person, Profile, Smokes, Wrapped } from '../shared/model.ts'
+import type { Alert, Answer, Notice, Person, Profile, Smokes, Wrapped } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, MAX_TAGS, TAGS } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, minutesLeft, useLive, useNow, useUi } from './app.ts'
 import { areaName, areaWhere, date, type Key, lang, setLang, t, time, weekday, weekdayTime } from './i18n.ts'
@@ -59,7 +59,8 @@ export function Now() {
   const options = [...areas.filter(a => filters.includes(a.slug) || everyone.some(p => p.area === a.slug)).map(a => ({ id: a.slug, label: areaName(a) })),
     ...ALL_TAGS.filter(x => filters.includes(x) || everyone.some(p => p.tags.includes(x))).map(x => ({ id: x, label: t(x as Key) }))]
   return <>
-    <header class="top"><h1>{t('home_title')}</h1>{everyone.length > 0 && <span>{t('visible_n', { n: everyone.length })}</span>}</header>
+    <header class="top"><h1>{t('home_title')}</h1>{everyone.length > 0 && <span>{t('visible_n', { n: everyone.length })}</span>}
+      <Link class="round bell" to="/news" label={s.unread ? `${t('news')}, ${t('news_unread', { n: s.unread })}` : t('news')}><Icon name="bell" size={22} />{s.unread > 0 && <b class="badge">{s.unread}</b>}</Link></header>
     <MyStatus />
     <div aria-live="polite">
       {s.pings.map(p => <button class="card person" onClick={() => setPinger(p)}><Lighter of={p} /><span><b>{t('comes', { who: p.handle })}</b></span></button>)}
@@ -238,6 +239,38 @@ export function Invite({ token }: { token: string }) {
   if (name === null) return <p>{t('loading')}</p>
   return <><h1>{t('join_title', { name })}</h1><p>{t('join_note')}</p>
     <button class="primary wide" onClick={() => run(async () => go('/groups/' + (await api('POST', '/invites/' + encodeURIComponent(token), {})).id, true))}>{t('join')}</button></>
+}
+
+export function News() {
+  const s = useState$(), { run } = useUi(), [items, setItems] = useState<Notice[] | null>(null)
+  const [title, setTitle] = useState(''), [text, setText] = useState(''), [push, setPush] = useState(false), [busy, setBusy] = useState(false)
+  // Load first, then mark as read, so that new entries still stand out while this page is open.
+  const load = async () => {
+    const list: Notice[] = await api('GET', '/news')
+    setItems(old => list.map(n => ({ ...n, unread: n.unread || !!old?.find(o => o.id === n.id)?.unread })))
+    if (list.some(n => n.unread)) await api('PUT', '/news/seen', {})
+  }
+  useEffect(() => { if (!items || s.unread) void run(load) }, [s.unread])
+  return <>
+    <header class="top"><Link class="round" to="/" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('news')}</h1></header>
+    {s.me.isAdmin && <details class="card"><summary>{t('news_write')}</summary><form onSubmit={async e => {
+      e.preventDefault()
+      setBusy(true)
+      if (await run(async () => { await api('POST', '/admin/news', { title, body: text, push }); await load() }, t('news_done'))) { setTitle(''); setText(''); setPush(false) }
+      setBusy(false)
+    }}>
+      <Field label={t('news_title')}><input required maxLength={80} value={title} onInput={e => setTitle(e.currentTarget.value)} /></Field>
+      <Field label={`${t('news_text')} (${t('optional')})`}><textarea rows={5} maxLength={2000} value={text} onInput={e => setText(e.currentTarget.value)} /></Field>
+      <label class="check"><input type="checkbox" checked={push} onChange={e => setPush(e.currentTarget.checked)} /><span>{t('news_push')}</span></label>
+      <button class="primary" disabled={busy}>{t('news_send')}</button></form></details>}
+    {!items ? <p>{t('loading')}</p> : !items.length ? <p class="empty">{t('news_none')}</p>
+      : <ul class="news">{items.map(n => <li key={n.id} class={n.unread ? 'new' : ''}>
+        <small>{n.unread && <b>{t('news_new')} </b>}{n.team ? t('news_team') : t('news_you')}, {date(n.createdAt)}, {time(n.createdAt)}</small>
+        <h2>{n.url ? <Link to={n.url.replace(/^\/app/, '')}>{n.title}</Link> : n.title}</h2>{n.body && <p>{n.body}</p>}
+        {n.team && s.me.isAdmin && <button class="danger" onClick={() => confirm(t('news_delete_confirm')) && void run(async () => { await api('DELETE', '/admin/news/' + n.id); await load() })}>{t('news_delete')}</button>}
+      </li>)}</ul>}
+    <p class="hint">{t('news_hint')}</p>
+  </>
 }
 
 const Bars = ({ days, mark }: { days: Smokes['days']; mark?: string }) => {

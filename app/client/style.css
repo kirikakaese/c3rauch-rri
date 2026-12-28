@@ -253,3 +253,14 @@ footer .plain{padding-inline:0;color:inherit;font-weight:400}
 .slide .sums{align-self:stretch;margin:0 .5rem}
 .slide .lighter{height:9rem;margin-top:1rem}
 .plan{margin-top:1rem}
+.bell{position:relative;margin-left:auto}
+.news{margin-top:1rem}
+.news li{padding:1rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.news small{color:var(--mute)}
+.news small b{color:var(--accent)}
+.news h2{margin:.25rem 0}
+.news h2 a{text-decoration:none}
+.news p{white-space:pre-line;color:var(--soft)}
+.news button{margin-top:.75rem}
+summary{cursor:pointer;font-weight:600;min-height:2rem;display:flex;align-items:center}
+details form{margin-top:1rem}
