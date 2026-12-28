@@ -21,7 +21,7 @@ export type Area = {
   level: number; c3nav_id: number; c3nav_url: string; x: number; y: number; source: string
 }
 /** The whole venue on the map, in c3nav coordinates. SVG y points down, c3nav y up: svg = top - y. */
-export const MAP = { x: 90, y: 130, w: 650, h: 310, top: 560 }
+export const MAP = { x: 90, y: 114, w: 696, h: 332, top: 560 }
 /** An area as people see it: from areas.json, possibly changed by the moderators, or a spot they approved. */
 export type Place = Pick<Area, 'slug' | 'name_de' | 'name_en' | 'where_de' | 'where_en' | 'x' | 'y' | 'c3nav_url'> & {
   /** Named by people, not by c3nav. */ own?: boolean

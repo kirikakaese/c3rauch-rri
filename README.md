@@ -4,7 +4,7 @@
 - `app/`: Kippr, the smoking app (Node 24, Hono, SQLite, Preact)
 - `deploy/`: Caddy, systemd, backup, printable QR codes
 - `areas.json`: the designated smoking areas of 40C3, from c3nav
-- `halls.json`: the hall outlines behind the app's map, from c3nav
+- `halls.json`: the labels on the app's map, from c3nav. The drawing itself is `app/client/map.svg`; `npm run areas -- --write` refreshes both
 - `PROMPT.md`: the specification
 
 ## Put it on a server

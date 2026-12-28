@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks'
 import halls from '../../halls.json' with { type: 'json' }
+import venue from './map.svg'
 import { MAP, type Place, type State } from '../shared/model.ts'
 import { areas } from './app.ts'
 import { areaName, t } from './i18n.ts'
@@ -9,9 +10,8 @@ import { Icon } from './icons.tsx'
 export const num = (slug: string) => slug.startsWith('smoking-') ? slug.slice(8) : slug.startsWith('spot-') ? 'S' + slug.slice(5) : '?'
 
 const Venue = ({ z }: { z: number }) => <>
-  {halls.outside.map(d => <path class="out" d={d} />)}
-  {halls.halls.map(b => <path class="hall" d={b.d} fill-rule="evenodd" />)}
-  {halls.halls.map(b => <text x={b.x} y={b.y} font-size={12 * z}>{b.label}</text>)}
+  <image href={venue} width={800} height={560} />
+  {halls.labels.map(l => <text x={l.x} y={l.y} font-size={(l.text.length > 2 ? 9 : 12) * z}>{l.text}</text>)}
 </>
 const Pin = ({ a, z, r = 9, cls = '', onClick }: { a: Place; z: number; r?: number; cls?: string; onClick?: () => void }) =>
   <g class={`pin ${a.hidden ? 'off ' : ''}${cls}`} transform={`translate(${a.x} ${MAP.top - a.y})`} onClick={onClick}>
@@ -19,12 +19,12 @@ const Pin = ({ a, z, r = 9, cls = '', onClick }: { a: Place; z: number; r?: numb
   </g>
 
 // The part with the official areas. The rest of the venue only shows once a spot is there.
-const CORE = { x: 130, y: 180, w: 366, h: 260 }
+const CORE = { x: 94, y: 114, w: 434, h: 332 }
 /** The venue with its smoking areas. Tapping is a shortcut: every use has a list or select next to it. */
 export function VenueMap({ selected, counts, onPick, close = false, places = areas }: { selected?: string; counts: State['counts']; onPick: (slug: string) => void; close?: boolean; places?: Place[] }) {
   const s = places.find(a => a.slug === selected)
   const box = places.every(a => a.x > CORE.x && a.x < CORE.x + CORE.w && MAP.top - a.y > CORE.y && MAP.top - a.y < CORE.y + CORE.h) ? CORE : MAP
-  const w = close ? 120 : box.w, h = close ? 72 : box.h, z = close ? .42 : box === CORE ? 1.15 : 1.4
+  const w = close ? 120 : box.w, h = close ? 72 : box.h, z = close ? .42 : box === CORE ? 1.3 : 1.5
   const [x, y] = close && s ? [s.x - w / 2, MAP.top - s.y - h / 2] : [box.x, box.y]
   return <svg class="map" viewBox={`${x} ${y} ${w} ${h}`} preserveAspectRatio={`xMidYMid ${close ? 'slice' : 'meet'}`} role="img" aria-label={t('map_label')}>
     <Venue z={z} />
