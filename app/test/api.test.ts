@@ -346,7 +346,7 @@ test('wrapped: opt-in totals, closed until the end, deleted when turned off', as
 test('meetups: announced, answered by the group, reminded once, cancelled', async () => {
   const { user, group, db, pushed, remind, MINUTE } = { ...setup(), MINUTE: 60_000 }
   const a = user('a'), b = user('b'), c = user('c'), out = user('out'), g = await group(a, b, c), at = Date.now() + 60 * MINUTE
-  const plan = (u: typeof a, t: unknown) => u.do('POST', `/groups/${g.id}/plan`, { area: A, at: t })
+  const plan = (u: typeof a, t: unknown) => u.do('POST', `/groups/${g.id}/plan`, { area: A, at: t, open: false })
   for (const bad of [undefined, 'x', at + .5, Date.now(), Date.now() + 5 * 1440 * MINUTE]) assert.equal((await plan(a, bad)).status, 400, String(bad))
   assert.equal((await plan(out, at)).status, 404)
   assert.equal((await plan(a, at)).status, 200)
@@ -400,4 +400,39 @@ test('news: posts for everyone by moderators, own messages, unread count', async
   assert.equal((await a.do('DELETE', '/admin/news/' + post.id)).status, 404)
   assert.equal((await boss.do('DELETE', '/admin/news/' + post.id)).status, 200)
   assert.equal((await b.do('GET', '/news')).body.filter((n: any) => n.team).length, 0)
+})
+
+test('open meetups: joinable by anyone, without names or the group; counted; leaderboard is opt-in', async () => {
+  const { user, group, db, remind } = setup(), a = user('a'), b = user('b'), c = user('c'), d = user('d'), g = await group(a, b), at = Date.now() + 3600_000
+  const plan = (open: unknown) => a.do('POST', `/groups/${g.id}/plan`, { area: A, at, open })
+  assert.equal((await plan(undefined)).status, 400)
+  await plan(false)
+  assert.equal((await c.state()).nearby.length, 0)
+  const hidden = (await a.state()).alerts[0]!.id
+  assert.equal((await c.do('PUT', `/alerts/${hidden}/answer`, { answer: 'coming' })).status, 404)
+  await plan(true)
+  const [open] = (await c.state()).nearby
+  assert.deepEqual([open!.groupName, open!.groupId, open!.answers, open!.coming], ['', '', [], 0])
+  assert.equal((await b.state()).nearby.length, 0, 'members have it in their own list')
+  for (const u of [a, c]) await u.do('PUT', '/me/wrapped', { on: true })
+  for (const u of [b, c]) assert.equal((await u.do('PUT', `/alerts/${open!.id}/answer`, { answer: 'coming' })).status, 200)
+  assert.deepEqual((await d.state()).nearby.map(x => [x.coming, x.answers.length]), [[2, 0]], 'a number, not names')
+  await d.do('POST', '/blocks', { userId: a.id })
+  assert.equal((await d.state()).nearby.length, 0, 'blocked')
+  remind(at - 60_000)
+  assert.equal((await a.do('GET', '/smokes')).body.meets.hosted, 0, 'not started')
+  remind(at); remind(at + 60_000)
+  assert.deepEqual((await a.do('GET', '/smokes')).body.meets, { hosted: 1, joined: 0, most: 3, alerts: 0, coming: 0 }, 'the one without guests does not count')
+  assert.equal((await c.do('GET', '/smokes')).body.meets.joined, 1)
+  assert.equal((await b.do('GET', '/smokes')).body.meets.joined, 0, 'did not opt in')
+  assert.deepEqual((await c.do('GET', '/board')).body, { on: false, meets: [], smokes: [] })
+  await a.do('PUT', '/me/board', { on: true })
+  await b.do('PUT', '/me/board', { on: true })
+  db.run("INSERT INTO smokes VALUES (?, '2026-12-28', 5), (?, '2026-12-28', 9), (?, '2026-12-28', 50)", a.id, b.id, c.id)
+  const seen = (await c.do('GET', '/board')).body
+  assert.deepEqual(seen.smokes.map((x: any) => [x.rank, x.handle, x.n]), [[1, 'b', 9], [2, 'a', 5]], 'C did not opt in')
+  assert.deepEqual(seen.meets.map((x: any) => x.handle), ['a'])
+  assert.deepEqual((await d.do('GET', '/board')).body.smokes.map((x: any) => x.handle), ['b'], 'blocked')
+  await a.do('PUT', '/me/wrapped', { on: false })
+  assert.deepEqual((await c.do('GET', '/board')).body.smokes.map((x: any) => x.handle), ['b'], 'turning counting off leaves the board')
 })

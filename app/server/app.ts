@@ -9,7 +9,7 @@ import { ALERT_KEEP, type Db, type Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
 import { live } from './live.ts'
 import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
-import { counts, flirts, members, news, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
+import { board, counts, flirts, members, news, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
 
 const MIN = 60_000
 const MAX_MEMBERS = 50
@@ -136,8 +136,18 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.put('/me/wrapped', async c => {
     const on = oneOf((await body(c)).on, [true, false]), id = c.get('user').id
     db.run('UPDATE users SET wrapped = ? WHERE id = ?', Number(on), id)
-    if (!on) db.run('DELETE FROM tally WHERE user_id = ?', id)
+    if (!on) {
+      db.run('DELETE FROM tally WHERE user_id = ?', id)
+      db.run('UPDATE users SET board = 0 WHERE id = ?', id)
+    }
     return c.json(smokes(db, c.get('user'), cfg.wrappedAt))
+  })
+  api.get('/board', c => c.json(board(db, c.get('user'))))
+  api.put('/me/board', async c => {
+    const on = oneOf((await body(c)).on, [true, false]), id = c.get('user').id
+    // Taking part needs the meetup totals, so it turns them on as well.
+    db.run('UPDATE users SET board = ?, wrapped = max(wrapped, ?) WHERE id = ?', Number(on), Number(on), id)
+    return c.json(board(db, c.get('user')))
   })
   api.get('/wrapped', c => {
     if (Date.now() < cfg.wrappedAt) throw new Fail(404, 'gone')
@@ -277,7 +287,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.post('/groups/:id/alert', async c => {
     const b = await body(c), g = group(c), u = c.get('user'), a = area(b.area), now = Date.now()
     const inFive = oneOf(b.when, ['now', 'in5']) === 'in5'
-    if (!db.run(`INSERT INTO alerts SELECT ?,?,?,?,?,?,0 WHERE NOT EXISTS (
+    if (!db.run(`INSERT INTO alerts SELECT ?,?,?,?,?,?,0,0 WHERE NOT EXISTS (
       SELECT 1 FROM alerts WHERE group_id = ? AND sender_id = ? AND created_at > ? AND NOT planned)`,
       randomUUID(), g.id, u.id, a.slug, now + (inFive ? 5 * MIN : 0), now, g.id, u.id, now - ALERT_GAP)) throw new Fail(429, 'alert_too_soon')
     tally(db, u.id, 'alert')
@@ -293,8 +303,10 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
   api.put('/alerts/:id/answer', async c => {
     const answer = oneOf((await body(c)).answer, ANSWERS), u = c.get('user')
-    const alert = db.get(`SELECT a.id FROM alerts a JOIN group_members m ON m.group_id = a.group_id JOIN users u ON u.id = a.sender_id
-      WHERE ${REACHABLE} AND a.id = ? AND m.user_id = ? AND a.sender_id <> ? AND (a.planned OR m.joined_at <= a.created_at)`, u.id, u.id, c.req.param('id'), u.id, u.id)
+    const alert = db.get(`SELECT a.id FROM alerts a JOIN users u ON u.id = a.sender_id
+      LEFT JOIN group_members m ON m.group_id = a.group_id AND m.user_id = ?
+      WHERE ${REACHABLE} AND a.id = ? AND a.sender_id <> ? AND (a.open OR (m.user_id IS NOT NULL AND (a.planned OR m.joined_at <= a.created_at)))`,
+      u.id, u.id, u.id, c.req.param('id'), u.id)
     if (!alert) throw new Fail(404, 'gone')
     db.run('INSERT INTO alert_answers VALUES (?,?,?) ON CONFLICT DO UPDATE SET answer = excluded.answer', alert.id, u.id, answer)
     return ok(c)
@@ -310,11 +322,11 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   }
   api.post('/groups/:id/plan', async c => {
     const b = await body(c), g = group(c), u = c.get('user'), now = Date.now()
-    const plan = { id: randomUUID(), sender_id: u.id, area: area(b.area).slug, starts_at: b.at as number }
+    const plan = { id: randomUUID(), sender_id: u.id, area: area(b.area).slug, starts_at: b.at as number }, open = oneOf(b.open, [true, false])
     if (!Number.isInteger(b.at) || plan.starts_at < now + 5 * MIN || plan.starts_at > now + 4 * 1440 * MIN) throw new Fail(400, 'bad_time')
     limit('plan:' + u.id, 10, 60)
-    if (db.get('SELECT count(*) n FROM alerts WHERE group_id = ? AND sender_id = ? AND planned AND starts_at > ?', g.id, u.id, now)!.n >= 3) throw new Fail(409, 'too_many_plans')
-    db.run('INSERT INTO alerts VALUES (?,?,?,?,?,?,?)', plan.id, g.id, u.id, plan.area, plan.starts_at, now, plan.starts_at < now + 15 * MIN ? 2 : 1)
+    if (db.get('SELECT count(*) n FROM alerts WHERE sender_id = ? AND planned AND starts_at > ? AND (group_id = ? OR (open AND ?))', u.id, now, g.id, Number(open))!.n >= 3) throw new Fail(409, 'too_many_plans')
+    db.run('INSERT INTO alerts VALUES (?,?,?,?,?,?,?,?)', plan.id, g.id, u.id, plan.area, plan.starts_at, now, plan.starts_at < now + 15 * MIN ? 2 : 1, Number(open))
     notify(u.id, listeners(u.id, g.id), meet(plan, en => en ? `${u.handle} is planning a smoke` : `${u.handle} plant eine Raucherpause`))
     return ok(c)
   })
@@ -325,12 +337,21 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     db.run('DELETE FROM alerts WHERE id = ?', plan.id)
     return ok(c)
   })
-  /** Reminds everyone who is coming 10 minutes before. Called every minute. */
+  /** Reminds everyone who is coming 10 minutes before, and counts the meetup once it starts. Called every minute. */
   const remind = (now = Date.now()) => {
     for (const plan of db.all('SELECT a.* FROM alerts a JOIN users u ON u.id = a.sender_id WHERE a.planned = 1 AND a.starts_at <= ? AND u.suspended = 0', now + 10 * MIN)) {
       db.run('UPDATE alerts SET planned = 2 WHERE id = ?', plan.id)
       changed()
       if (plan.starts_at > now) notify(plan.sender_id, [plan.sender_id, ...coming(plan)], meet(plan, en => en ? 'Your smoke is coming up' : 'Gleich geht ihr eine rauchen'))
+    }
+    for (const plan of db.all('SELECT * FROM alerts WHERE planned IN (1, 2) AND starts_at <= ?', now)) {
+      db.run('UPDATE alerts SET planned = 3 WHERE id = ?', plan.id)
+      const guests = coming(plan)
+      if (!guests.length) continue
+      tally(db, plan.sender_id, 'meet:host')
+      for (const id of guests) tally(db, id, 'meet:join')
+      for (const id of [plan.sender_id, ...guests])
+        db.run("INSERT INTO tally SELECT id, 'meet:most', ? FROM users WHERE id = ? AND wrapped = 1 ON CONFLICT DO UPDATE SET n = max(n, excluded.n)", guests.length + 1, id)
     }
   }
 

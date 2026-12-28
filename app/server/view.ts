@@ -1,5 +1,5 @@
 // Everything one person may see about others is decided here, for the API and the live stream alike.
-import type { Alert, Me, Notice, Person, Profile, Smokes, State, Wrapped } from '../shared/model.ts'
+import type { Alert, Board, Me, Meets, Notice, Person, Profile, Ranked, Smokes, State, Wrapped } from '../shared/model.ts'
 import { EVENT_DAYS } from '../shared/model.ts'
 import type { Db, Row } from './db.ts'
 
@@ -59,6 +59,7 @@ export function smokes(db: Db, user: Row, wrappedAt: number, now = Date.now()): 
     days: perDay(db, user.id, Array.from({ length: 7 }, (_, i) => new Date(noon - (6 - i) * 86400_000).toISOString().slice(0, 10))),
     total: db.get('SELECT coalesce(sum(n), 0) n FROM smokes WHERE user_id = ?', user.id)!.n,
     wrapped: { on: !!db.get('SELECT 1 FROM users WHERE id = ? AND wrapped = 1', user.id), opensAt: wrappedAt },
+    meets: meets(db, user.id),
     all: {
       today: sum(db.get('SELECT sum(n) n, count(*) people FROM smokes WHERE day = ?', day)),
       total: sum(db.get('SELECT sum(n) n, count(DISTINCT user_id) people FROM smokes')),
@@ -70,23 +71,46 @@ export function smokes(db: Db, user: Row, wrappedAt: number, now = Date.now()): 
 export const tally = (db: Db, userId: string, what: string) =>
   db.run('INSERT INTO tally SELECT id, ?, 1 FROM users WHERE id = ? AND wrapped = 1 ON CONFLICT DO UPDATE SET n = n + 1', what, userId)
 
+export function meets(db: Db, userId: string): Meets {
+  const n = Object.fromEntries(db.all('SELECT what, n FROM tally WHERE user_id = ?', userId).map(r => [r.what, r.n as number]))
+  return { hosted: n['meet:host'] ?? 0, joined: n['meet:join'] ?? 0, most: n['meet:most'] ?? 0, alerts: n.alert ?? 0, coming: n.coming ?? 0 }
+}
+
+/** Only people who joined the leaderboard are in it. Top 20 plus the viewer. */
+export function board(db: Db, me: Row): Board {
+  const rank = (source: string, ...params: string[]) => db.all(
+    `SELECT * FROM (SELECT ${FIELDS}, s.n, rank() OVER (ORDER BY s.n DESC) AS place FROM (${source}) s JOIN users u ON u.id = s.user_id
+     WHERE u.board = 1 AND s.n > 0 AND ${REACHABLE}) WHERE place <= 20 OR id = ? ORDER BY place, handle LIMIT 50`,
+    ...params, me.id, me.id, me.id,
+  ).map((r): Ranked => ({ ...profile(r, flirts(me)), n: r.n, rank: r.place, me: r.id === me.id }))
+  return {
+    on: !!db.get('SELECT 1 FROM users WHERE id = ? AND board = 1', me.id),
+    meets: rank("SELECT user_id, sum(n) n FROM tally WHERE what IN ('meet:host', 'meet:join') GROUP BY user_id"),
+    smokes: rank('SELECT user_id, sum(n) n FROM smokes WHERE day BETWEEN ? AND ? GROUP BY user_id', EVENT_DAYS[0]!, EVENT_DAYS.at(-1)!),
+  }
+}
+
 export function wrapped(db: Db, userId: string): Wrapped {
   const rows = db.all('SELECT what, n FROM tally WHERE user_id = ? ORDER BY n DESC, what', userId)
   const spots = rows.filter(r => r.what.startsWith('at:')).map(r => ({ area: r.what.slice(3) as string, n: r.n as number }))
   const count = (what: string) => (rows.find(r => r.what === what)?.n ?? 0) as number
   return {
     days: perDay(db, userId, EVENT_DAYS), spot: spots[0] ?? null, checkins: spots.reduce((n, s) => n + s.n, 0),
-    alerts: count('alert'), coming: count('coming'),
+    alerts: count('alert'), coming: count('coming'), meets: count('meet:host') + count('meet:join'),
     all: sum(db.get('SELECT sum(n) n, count(DISTINCT user_id) people FROM smokes WHERE day BETWEEN ? AND ?', EVENT_DAYS[0]!, EVENT_DAYS.at(-1)!)),
   }
 }
 
-export const news = (db: Db, me: Row, now = Date.now()): Notice[] => db.all(
-  `SELECT n.* FROM notices n LEFT JOIN users u ON u.id = n.from_id
+const NEWS = `FROM notices n LEFT JOIN users u ON u.id = n.from_id
    WHERE (n.user_id = ? OR n.user_id IS NULL) AND (n.expires_at IS NULL OR n.expires_at > ?)
-   AND (n.from_id IS NULL OR (${REACHABLE})) ORDER BY n.created_at DESC LIMIT 100`, me.id, now, me.id, me.id,
+   AND (n.from_id IS NULL OR (${REACHABLE}))`
+const seenUntil = (me: Row) => Math.max(me.news_seen, me.created_at)
+export const unread = (db: Db, me: Row, now: number) =>
+  db.get(`SELECT count(*) n ${NEWS} AND n.created_at > ?`, me.id, now, me.id, me.id, seenUntil(me))!.n as number
+export const news = (db: Db, me: Row, now = Date.now()): Notice[] => db.all(
+  `SELECT n.* ${NEWS} ORDER BY n.created_at DESC LIMIT 100`, me.id, now, me.id, me.id,
 ).map(n => ({ id: n.id, team: !n.user_id, title: n.title, body: n.body, url: n.url, createdAt: n.created_at,
-  unread: n.created_at > Math.max(me.news_seen, me.created_at) }))
+  unread: n.created_at > seenUntil(me) }))
 
 export function state(db: Db, me: Row, shared: State['counts'], admins: Set<string>): State {
   const now = Date.now(), v = me.id as string, f = flirts(me)
@@ -102,28 +126,42 @@ export function state(db: Db, me: Row, shared: State['counts'], admins: Set<stri
   ).map(r => ({ ...profile(r, f), area: r.area, kind: r.kind, expiresAt: r.expires_at, pinged: !!r.pinged }))
   people.sort((a, b) => score(b) - score(a) || a.handle.localeCompare(b.handle))
 
-  const alerts: Alert[] = db.all(
-    `SELECT ${FIELDS}, a.id AS alert_id, a.group_id, g.name AS group_name, a.area, a.starts_at, a.planned, x.answer
+  const toAlert = (r: Row, member: boolean): Alert => {
+    const answers = !member || r.id !== v && !r.planned ? [] : db.all(
+      `SELECT u.handle, u.lighter, x.answer FROM alert_answers x JOIN users u ON u.id = x.user_id
+       WHERE ${REACHABLE} AND x.alert_id = ? ORDER BY x.rowid`, v, v, r.alert_id,
+    ).map(a => ({ handle: a.handle, lighter: a.lighter, answer: a.answer }))
+    return {
+      id: r.alert_id, groupId: member ? r.group_id : '', groupName: member ? r.group_name : '', area: r.area, startsAt: r.starts_at,
+      planned: !!r.planned, open: !!r.open, mine: r.id === v, sender: profile(r, f), myAnswer: r.answer,
+      coming: member ? answers.filter(a => a.answer === 'coming').length : r.coming, answers,
+    }
+  }
+  const alerts = db.all(
+    `SELECT ${FIELDS}, a.id AS alert_id, a.group_id, g.name AS group_name, a.area, a.starts_at, a.planned, a.open, x.answer
      FROM alerts a JOIN groups g ON g.id = a.group_id JOIN users u ON u.id = a.sender_id
      JOIN group_members m ON m.group_id = a.group_id AND m.user_id = ?
      LEFT JOIN alert_answers x ON x.alert_id = a.id AND x.user_id = m.user_id
      WHERE ${REACHABLE} AND a.starts_at > ? AND (a.planned OR m.joined_at <= a.created_at)
      AND (a.planned OR u.id = m.user_id OR (m.muted = 0 AND ? <= ?)) ORDER BY a.planned, CASE WHEN a.planned THEN a.starts_at ELSE -a.created_at END`,
     v, v, v, now - ALERT_SHOWN, me.quiet_until, now,
-  ).map(r => ({
-    id: r.alert_id, groupId: r.group_id, groupName: r.group_name, area: r.area, startsAt: r.starts_at,
-    planned: !!r.planned, mine: r.id === v, sender: profile(r, f), myAnswer: r.answer,
-    answers: r.id !== v && !r.planned ? [] : db.all(
-      `SELECT u.handle, u.lighter, x.answer FROM alert_answers x JOIN users u ON u.id = x.user_id
-       WHERE ${REACHABLE} AND x.alert_id = ? ORDER BY x.rowid`, v, v, r.alert_id,
-    ).map(a => ({ handle: a.handle, lighter: a.lighter, answer: a.answer })),
-  }))
+  ).map(r => toAlert(r, true))
+
+  // Open meetups of other people in the next day. The phone sorts them by distance, so the server never learns where anyone is.
+  const nearby = db.all(
+    `SELECT ${FIELDS}, a.id AS alert_id, a.group_id, a.area, a.starts_at, a.planned, a.open, x.answer,
+       (SELECT count(*) FROM alert_answers y WHERE y.alert_id = a.id AND y.answer = 'coming') AS coming
+     FROM alerts a JOIN users u ON u.id = a.sender_id LEFT JOIN alert_answers x ON x.alert_id = a.id AND x.user_id = ?
+     WHERE ${REACHABLE} AND a.open AND a.starts_at > ? AND a.starts_at < ?
+     AND NOT EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = a.group_id AND m.user_id = ?) ORDER BY a.starts_at LIMIT 30`,
+    v, v, v, now - ALERT_SHOWN, now + 86400_000, v,
+  ).map(r => toAlert(r, false))
 
   return {
-    unread: news(db, me, now).filter(n => n.unread).length,
+    unread: unread(db, me, now),
     me: toMe(me, admins),
     checkin: own ? { id: own.id, area: own.area, kind: own.kind, visibility: own.visibility, expiresAt: own.expires_at } : null,
-    counts: shared, people, alerts,
+    counts: shared, people, alerts, nearby,
     pings: own ? db.all(
       `SELECT ${FIELDS} FROM pings p JOIN users u ON u.id = p.from_id WHERE ${REACHABLE} AND p.checkin_id = ? ORDER BY p.rowid`,
       v, v, own.id).map(r => profile(r, f)) : [],

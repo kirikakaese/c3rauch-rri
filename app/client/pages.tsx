@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { isDrawing } from '../shared/lighter.ts'
-import type { Alert, Answer, Notice, Person, Profile, Smokes, Wrapped } from '../shared/model.ts'
+import type { Alert, Answer, Board, Notice, Person, Profile, Smokes, Wrapped } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, MAX_TAGS, TAGS } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, minutesLeft, useLive, useNow, useUi } from './app.ts'
 import { areaName, areaWhere, date, type Key, lang, setLang, t, time, weekday, weekdayTime } from './i18n.ts'
@@ -37,13 +37,23 @@ function AlertCard({ a }: { a: Alert }) {
   const when = a.planned ? weekdayTime(a.startsAt) : a.startsAt > now ? t('starts_in', { n: minutesLeft(a.startsAt, now) }) : t('starts_now')
   return <article class="card">
     <button class="person" onClick={() => setWho(true)}><Lighter of={a.sender} lit />
-      <span><b>{a.planned && a.mine ? t('plan_mine') : t(a.planned ? 'plan_says' : 'alert_says', { who: a.sender.handle })}</b><small>{a.groupName}, {placeOf(a.area)}, {when}</small></span></button>
-    {a.planned && <p class="hint">{coming.length ? t('plan_coming', { who: coming.join(', ') }) : t('alert_waiting')}</p>}
+      <span><b>{a.planned && a.mine ? t('plan_mine') : t(a.planned ? 'plan_says' : 'alert_says', { who: a.sender.handle })}</b><small>{[a.groupName, placeOf(a.area), when, a.open && a.groupName && t('plan_open')].filter(Boolean).join(', ')}</small></span></button>
+    {a.planned && <p class="hint">{coming.length ? t('plan_coming', { who: coming.join(', ') }) : a.coming ? t(a.coming === 1 ? 'one_coming' : 'n_coming', { n: a.coming }) : t('alert_waiting')}</p>}
     {a.mine ? <button class="wide danger" onClick={() => confirm(t('plan_cancel_confirm')) && void run(() => api('DELETE', '/plans/' + a.id))}>{t('plan_cancel')}</button>
     : <div class={a.planned ? 'two' : 'three'}>{ANSWERS.filter(x => !a.planned || x !== 'later').map(x => <button class={a.myAnswer === x ? 'primary' : ''} aria-pressed={a.myAnswer === x}
       onClick={() => run(() => api('PUT', `/alerts/${a.id}/answer`, { answer: x satisfies Answer }))}>{t(a.planned && x === 'no' ? 'a_cant' : `a_${x}` as Key)}</button>)}</div>}
     {who && <ProfileDialog p={a.sender} lit onClose={() => setWho(false)} />}
   </article>
+}
+
+/** Open meetups, the closest area first. Distance is measured on the phone from the area picked last. */
+function Nearby() {
+  const { nearby, checkin } = useState$(), [last] = useStored('area', areas[0]!.slug, areas.map(a => a.slug))
+  const from = areaBySlug(checkin?.area ?? last)!
+  const far = (a: Alert) => { const to = areaBySlug(a.area); return to ? Math.hypot(to.x - from.x, to.y - from.y) : Infinity }
+  if (!nearby.length) return null
+  return <section aria-live="polite"><h2>{t('nearby')}</h2><p class="hint">{t('nearby_hint', { area: areaName(from) })}</p>
+    {[...nearby].sort((a, b) => far(a) - far(b) || a.startsAt - b.startsAt).map(a => <AlertCard key={a.id} a={a} />)}</section>
 }
 
 export function Now() {
@@ -74,6 +84,7 @@ export function Now() {
     {people.length ? <ul class="grid">{people.map(p => <li key={p.id}><button class={p.kind === 'here' ? 'tile lit' : 'tile'} onClick={() => setOpen(p.id)}>
       <Lighter of={p} lit={p.kind === 'here'} fuel={fuelOf(p, now)} /><b>{p.handle}</b><small>{placeOf(p.area)}</small><small>{status(p)}</small>
     </button></li>)}</ul> : <p class="empty">{t(everyone.length ? 'filter_empty' : hidden ? 'home_hidden' : 'home_empty')}</p>}
+    {(!s.checkin || s.checkin.expiresAt <= now) && <Nearby />}
     {open && <ProfileDialog p={open} lit={open.kind === 'here'} fuel={fuelOf(open, now)} where={`${placeOf(open.area)}, ${status(open)}`} onClose={() => setOpen('')} action={
       <button class="primary wide" disabled={open.pinged} onClick={() => run(() => api('POST', '/ping', { userId: open.id }))}>{t(open.pinged ? 'coming_sent' : 'coming')}</button>} />}
     {pinger && <ProfileDialog p={pinger} onClose={() => setPinger(null)} />}
@@ -105,17 +116,19 @@ export function AreaLanding({ slug }: { slug: string }) {
 const localTime = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 function PlanDialog({ group, onClose }: { group: string; onClose: () => void }) {
   const { groups } = useState$(), { run } = useUi(), now = useNow(), [busy, setBusy] = useState(false)
-  const [to, setTo] = useState(group), [area, setArea] = useStored('area', areas[0]!.slug, areas.map(a => a.slug))
+  const [open, setOpen] = useState(false), [to, setTo] = useState(group), [area, setArea] = useStored('area', areas[0]!.slug, areas.map(a => a.slug))
   const [at, setAt] = useState(() => localTime(Math.ceil((now + 20 * 60_000) / 1800_000) * 1800_000))
   return <Dialog title={t('plan_new')} onClose={onClose}><form onSubmit={async e => {
     e.preventDefault()
     setBusy(true)
-    if (await run(() => api('POST', `/groups/${to}/plan`, { area, at: new Date(at).getTime() }), t('plan_done'))) onClose()
+    if (await run(() => api('POST', `/groups/${to}/plan`, { area, open, at: new Date(at).getTime() }), t('plan_done'))) onClose()
     setBusy(false)
   }}>
     {groups.length > 1 && <Choice chips legend={t('alert_group')} value={to} onChange={setTo} options={groups.map(g => ({ value: g.id, label: g.name }))} />}
     <Field label={t('when')} hint={t('plan_hint')}><input type="datetime-local" required value={at} min={localTime(now + 5 * 60_000)} max={localTime(now + 4 * 86400_000)} onInput={e => setAt(e.currentTarget.value)} /></Field>
     <AreaSelect value={area} onChange={setArea} />
+    <Choice legend={t('plan_who')} value={open ? 'all' : 'group'} onChange={v => setOpen(v === 'all')} hint={t(open ? 'plan_all_hint' : 'plan_group_hint')}
+      options={[{ value: 'group', label: t('plan_group') }, { value: 'all', label: t('vis_all') }]} />
     <button class="primary" disabled={busy}>{t('plan_send')}</button>
   </form></Dialog>
 }
@@ -127,7 +140,7 @@ export function AlertPage() {
   const [when, setWhen] = useStored('alert-when', 'now', ['now', 'in5'])
   const [busy, setBusy] = useState(false), [again, setAgain] = useState(false), [planning, setPlanning] = useState(false), [open, setOpen] = useState<Open>(null)
   const target = groups.some(g => g.id === group) ? group : groups[0]?.id
-  if (!target) return <><h1>{t('alert_title')}</h1><div class="lonely"><Lighter of={me} fuel={1} /><p>{t('alert_none')}</p><Link class="button primary" to="/groups">{t('groups')}</Link></div></>
+  if (!target) return <><h1>{t('alert_title')}</h1><div class="lonely"><Lighter of={me} fuel={1} /><p>{t('alert_none')}</p><Link class="button primary" to="/groups">{t('groups')}</Link></div><Nearby /></>
   const sent = again ? undefined : alerts.find(a => a.mine && !a.planned && a.groupId === target)
   const coming = sent?.answers.filter(x => x.answer === 'coming') ?? []
   const others = alerts.filter(a => !a.mine && !a.planned), plans = alerts.filter(a => a.planned)
@@ -154,6 +167,7 @@ export function AlertPage() {
     </form>}
     <section aria-live="polite"><h2>{t('plans')}</h2>{plans.map(a => <AlertCard key={a.id} a={a} />)}
       <button class="wide plan" onClick={() => setPlanning(true)}>{t('plan_new')}</button></section>
+    <Nearby />
     {planning && <PlanDialog group={target} onClose={() => setPlanning(false)} />}
     <PushHint />
     {others.length > 0 && <section aria-live="polite"><h2>{t('recent_alerts')}</h2>{others.map(a => <AlertCard key={a.id} a={a} />)}</section>}
@@ -278,8 +292,23 @@ const Bars = ({ days, mark }: { days: Smokes['days']; mark?: string }) => {
   return <ol class="bars">{days.map(d => <li key={d.day} class={d.day === mark ? 'now' : ''}><b>{d.n}</b><i style={{ height: `${d.n / max * 7}rem` }} /><small>{weekday(d.day)}</small></li>)}</ol>
 }
 
+function BoardTab() {
+  const { run } = useUi(), [b, setB] = useState<Board | null>(null), [by, setBy] = useState<'meets' | 'smokes'>('meets'), [who, setWho] = useState<Profile | null>(null)
+  useEffect(() => { void run(async () => setB(await api('GET', '/board'))) }, [])
+  if (!b) return <p>{t('loading')}</p>
+  return <>
+    <ul class="rows"><Row icon="users" label={t('board_on')} value={t('board_hint')} on={b.on} onClick={() => run(async () => setB(await api('PUT', '/me/board', { on: !b.on })))} /></ul>
+    <section><Choice legend={t('board_by')} value={by} onChange={setBy} options={[{ value: 'meets', label: t('plans') }, { value: 'smokes', label: t('w_smoked') }]} />
+      {b[by].length ? <ol class="board">{b[by].map(p => <li key={p.id}><button class={p.me ? 'row me' : 'row'} onClick={() => p.me ? go('/me') : setWho(p)}>
+        <i class="num">{p.rank}</i><span class="mini"><Lighter of={p} /></span><span><b>{p.handle}</b>{p.me && <small>{t('board_you')}</small>}</span><em>{p.n}</em></button></li>)}</ol>
+        : <p class="empty">{t('board_none')}</p>}
+      <p class="hint">{t(by === 'meets' ? 'board_meets' : 'board_smokes')}</p></section>
+    {who && <ProfileDialog p={who} onClose={() => setWho(null)} />}
+  </>
+}
+
 export function Stats() {
-  const { run } = useUi(), [s, setS] = useState<Smokes | null>(null), [busy, setBusy] = useState(false)
+  const { run } = useUi(), [tab, setTab] = useState<'smokes' | 'meets' | 'board'>('smokes'), [s, setS] = useState<Smokes | null>(null), [busy, setBusy] = useState(false)
   const act = async (method: string, json?: unknown, path = '/smokes') => {
     setBusy(true)
     await run(async () => setS(await api(method, path, json)))
@@ -288,8 +317,17 @@ export function Stats() {
   useEffect(() => { void act('GET') }, [])
   if (!s) return <><h1>{t('stats')}</h1><p>{t('loading')}</p></>
   const now = s.days.at(-1)!, w = s.wrapped, open = w.opensAt <= Date.now()
+  const counting = <Row icon="gift" label={t('wrapped_on')} value={t('wrapped_hint')} on={w.on}
+    onClick={() => (!w.on || confirm(t('wrapped_off_confirm'))) && void act('PUT', { on: !w.on }, '/me/wrapped')} />
   return <>
     <h1>{t('stats')}</h1>
+    <Choice legend={t('stats_show')} value={tab} onChange={setTab} options={[{ value: 'smokes', label: t('w_smoked') }, { value: 'meets', label: t('plans') }, { value: 'board', label: t('board') }]} />
+    {tab === 'board' && <BoardTab />}
+    {tab === 'meets' && <><section><h2>{t('plans')}</h2><dl class="sums">
+      {([['m_hosted', s.meets.hosted], ['m_joined', s.meets.joined], ['m_most', s.meets.most], ['w_alerts', s.meets.alerts], ['w_coming', s.meets.coming]] as [Key, number][]).map(([k, n]) =>
+        <div key={k}><dt>{t(k)}</dt><dd>{n}</dd></div>)}</dl><p class="hint">{t('m_hint')}</p></section>
+      {!w.on && <ul class="rows">{counting}</ul>}</>}
+    {tab === 'smokes' && <>
     <section class="card count">
       <p aria-live="polite"><b>{now.n}</b> {t('smoked_today')}</p>
       <div class="actions"><button class="primary" disabled={busy} onClick={() => act('POST', { n: 1 })}>{t('smoked_one')}</button>
@@ -304,13 +342,13 @@ export function Stats() {
       <div><dt>{t('all_total')}</dt><dd>{s.all.total ?? t('too_few')}</dd></div></dl></section>
     <section class="card"><h2>{t('wrapped')}</h2>
       {open ? <Link class="button primary" to="/stats/wrapped">{t('wrapped_open')}</Link> : <p>{t('wrapped_soon', { date: date(w.opensAt), time: time(w.opensAt) })}</p>}
-      <ul class="rows"><Row icon="gift" label={t('wrapped_on')} value={t('wrapped_hint')} on={w.on}
-        onClick={() => (!w.on || confirm(t('wrapped_off_confirm'))) && void act('PUT', { on: !w.on }, '/me/wrapped')} /></ul>
+      <ul class="rows">{counting}</ul>
     </section>
     <ul class="rows">
       <Row icon="heart" label={t('quit_help')} value={`${t('quit_text')} 0800 8 31 31 31`} href="tel:+498008313131" />
       {s.total > 0 && <Row icon="trash" danger label={t('smoked_reset')} onClick={() => confirm(t('smoked_reset_confirm')) && void act('DELETE')} />}
     </ul>
+    </>}
   </>
 }
 
@@ -320,8 +358,8 @@ export function WrappedPage() {
   const top = <header class="top"><Link class="round" to="/stats" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('wrapped')}</h1></header>
   if (!w) return <>{top}<p>{t(early ? 'wrapped_early' : 'loading')}</p></>
   const mine = w.days.reduce((n, d) => n + d.n, 0), most = w.days.reduce((a, b) => b.n > a.n ? b : a)
-  if (!mine && !w.checkins && !w.alerts && !w.coming) return <>{top}<p class="empty">{t('wrapped_none')}</p></>
-  const facts: [Key, string | number][] = [['w_smoked', mine], ['w_checkins', w.checkins], ['w_spot', w.spot ? areaName(areaBySlug(w.spot.area)) : ''], ['w_alerts', w.alerts], ['w_coming', w.coming]]
+  if (!mine && !w.checkins && !w.alerts && !w.coming && !w.meets) return <>{top}<p class="empty">{t('wrapped_none')}</p></>
+  const facts: [Key, string | number][] = [['w_smoked', mine], ['w_checkins', w.checkins], ['w_spot', w.spot ? areaName(areaBySlug(w.spot.area)) : ''], ['w_alerts', w.alerts], ['w_coming', w.coming], ['plans', w.meets]]
   return <>{top}
     {mine > 0 && <section class="slide"><strong>{mine}</strong><h2>{t('w_smoked')}</h2><Bars days={w.days} mark={most.day} />
       {w.all !== null && <p>{t('w_all', { n: w.all })}</p>}</section>}

@@ -65,7 +65,7 @@ The home screen: a grid of people who are checked in and visible to you, with ha
 - One large button: **"Ich geh eine rauchen"**. Pick group, area and "now" or "in 5 minutes", then send. The last choice is preselected, so the common case takes two taps.
 - Members get a push notification and an in-app alert with **Coming**, **Later** and **Not now**. The sender sees the answers live.
 - News feed behind a bell on the home screen, with an unread count: posts from admins to everyone (optionally also as a push), and the person's own alerts, meetups, "Coming!" replies (2 hours) and moderation messages (7 days).
-- Planned meetups: a member picks a time up to 4 days ahead and an area. The group is told now, sees who is coming, and everyone coming is reminded 10 minutes before. The planner can cancel. Deleted 2 hours after the start.
+- Planned meetups: a member picks a time up to 4 days ahead and an area. The group is told now, sees who is coming, and everyone coming is reminded 10 minutes before. The planner can cancel. A meetup may be open to everyone: others then see it under "near you" (sorted on the phone by distance from the last area), with the number coming but no names and no group name. Deleted 2 hours after the start.
 - Per-group mute, plus a global quiet mode with an end time. At most one alert per person per group every 5 minutes, enforced on the server.
 - Push payloads carry no bio, tags or membership lists.
 
@@ -76,7 +76,7 @@ The home screen: a grid of people who are checked in and visible to you, with ha
 
 ### Pages
 
-Right now (home), Areas, Alert, Groups, Stats (own cigarettes per day, tapped by hand, stored as a number per day; sums of everyone only from 3 people; an opt-in Wrapped opens on 30 December 18:00 with totals per area, alerts and "Coming!", never times), Me, plus sign-up, sign-in, public invite and QR landing pages, admin, and a short "what we store" page. Bottom navigation on phones. German and English, chosen from the browser and changeable. A footer link to the institute's Impressum and Datenschutz.
+Right now (home), Areas, Alert, Groups, Stats (own cigarettes per day, tapped by hand, stored as a number per day; sums of everyone only from 3 people; an opt-in Wrapped opens on 30 December 18:00 with totals per area, alerts and "Coming!", never times; meetup totals; an opt-in leaderboard by meetups or cigarettes), Me, plus sign-up, sign-in, public invite and QR landing pages, admin, and a short "what we store" page. Bottom navigation on phones. German and English, chosen from the browser and changeable. A footer link to the institute's Impressum and Datenschutz.
 
 ## Venue map
 

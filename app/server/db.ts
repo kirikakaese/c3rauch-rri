@@ -87,15 +87,17 @@ export function openDb(path: string) {
   const raw = new DatabaseSync(path)
   raw.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA busy_timeout=5000')
   raw.exec(SCHEMA)
-  if (!raw.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'lighter'))
-    raw.exec("ALTER TABLE users ADD COLUMN lighter TEXT NOT NULL DEFAULT ''")
-  if (!raw.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'wrapped'))
-    raw.exec('ALTER TABLE users ADD COLUMN wrapped INTEGER NOT NULL DEFAULT 0')
-  if (!raw.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'news_seen'))
-    raw.exec('ALTER TABLE users ADD COLUMN news_seen INTEGER NOT NULL DEFAULT 0')
-  // planned: 0 = alert, 1 = meetup still to be announced shortly before, 2 = already announced.
-  if (!raw.prepare('PRAGMA table_info(alerts)').all().some(c => c.name === 'planned'))
-    raw.exec('ALTER TABLE alerts ADD COLUMN planned INTEGER NOT NULL DEFAULT 0')
+  const add = (table: string, column: string, type: string) => {
+    if (!raw.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === column)) raw.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+  }
+  add('users', 'lighter', "TEXT NOT NULL DEFAULT ''")
+  add('users', 'wrapped', 'INTEGER NOT NULL DEFAULT 0')
+  add('users', 'news_seen', 'INTEGER NOT NULL DEFAULT 0')
+  add('users', 'board', 'INTEGER NOT NULL DEFAULT 0')
+  // 0 = alert, 1 = meetup still to be announced shortly before, 2 = announced, 3 = started and counted.
+  add('alerts', 'planned', 'INTEGER NOT NULL DEFAULT 0')
+  // Everyone may see and join the meetup, not only the group.
+  add('alerts', 'open', 'INTEGER NOT NULL DEFAULT 0')
   const cache = new Map<string, ReturnType<typeof raw.prepare>>()
   const stmt = (sql: string) => {
     let s = cache.get(sql)

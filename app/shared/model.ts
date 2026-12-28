@@ -29,24 +29,30 @@ export type Me = Profile & {
   lang: string; quietUntil: number; lastVisibility: Visibility; isAdmin: boolean; hasPassword: boolean
 }
 /** `all` is what everybody counted together, null while fewer than 3 people did. */
+/** Meetups count once they start and somebody else is coming. `most` is the largest round. */
+export type Meets = { hosted: number; joined: number; most: number; alerts: number; coming: number }
 export type Smokes = {
   days: { day: string; n: number }[]; total: number; all: { today: number | null; total: number | null }
-  wrapped: { on: boolean; opensAt: number }
+  wrapped: { on: boolean; opensAt: number }; meets: Meets
 }
 export const EVENT_DAYS = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30']
-export type Wrapped = { days: { day: string; n: number }[]; all: number | null; spot: { area: string; n: number } | null; checkins: number; alerts: number; coming: number }
+export type Wrapped = { days: { day: string; n: number }[]; all: number | null; spot: { area: string; n: number } | null; checkins: number; alerts: number; coming: number; meets: number }
 export type Checkin = { id: string; area: string; kind: 'here' | 'soon'; visibility: Visibility; expiresAt: number }
 export type Person = Profile & { area: string; kind: 'here' | 'soon'; expiresAt: number; pinged: boolean }
 export type Alert = {
   id: string; groupId: string; groupName: string; area: string; startsAt: number; mine: boolean
   /** A meetup for later. Everyone in the group sees who is coming; for alerts only the sender does. */
   planned: boolean
+  /** Everyone may join. Outside the group people see how many are coming, not who, and not the group's name. */
+  open: boolean; coming: number
   sender: Profile; myAnswer: Answer | null; answers: { handle: string; lighter: string; answer: Answer }[]
 }
+export type Ranked = Profile & { n: number; rank: number; me: boolean }
+export type Board = { on: boolean; meets: Ranked[]; smokes: Ranked[] }
 /** `team` marks a post from the moderators to everyone. */
 export type Notice = { id: string; team: boolean; title: string; body: string; url: string; createdAt: number; unread: boolean }
 export type State = {
-  unread: number
+  unread: number; nearby: Alert[]
   me: Me; checkin: Checkin | null
   /** 0, "1-2" for small counts so nobody is exposed, or the exact number. */
   counts: Record<string, number | '1-2'>
