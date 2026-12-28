@@ -72,3 +72,14 @@ export type State = {
   people: Person[]; pings: Profile[]; alerts: Alert[]
   groups: { id: string; name: string; muted: boolean; owner: boolean }[]
 }
+/** Public: whether the app works. No names, only how many are connected. */
+export type Status = { since: number; online: number; version: string; backupAt: number | null }
+/** A total. Everyone but the moderators sees one and two as "1-2", so a small number points at nobody. */
+export type Total = number | '1-2'
+/** For everyone. Only totals; "active" means signed in or connected, because nobody's last visit is stored. `suspended`, `pending` and `reports` are for moderators. */
+export type AdminStats = {
+  days: { day: string; n: number }[]
+  people: { all: Total; today: Total; signedIn: Total; online: Total; peak: Total; passkey: Total; password: Total; en: Total; suspended?: Total }
+  now: { here: Total; soon: Total; alerts: Total; plans: Total; open: Total }
+  totals: { groups: Total; inGroups: Total; devices: Total; counting: Total; smoked: Total | null; wrapped: Total; board: Total; spots: Total; pending?: Total; reports?: Total }
+}

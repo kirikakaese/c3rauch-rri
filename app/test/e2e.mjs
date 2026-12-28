@@ -88,7 +88,7 @@ try {
   await a.page.getByLabel('Selbst malen').check()
   await a.page.getByLabel('Violett').first().check()
   const canvas = a.page.locator('.canvas'), box = await canvas.boundingBox()
-  const at = (x, y) => [box.x + (x + .5) * box.width / 10, box.y + (y + .5) * box.height / 12]
+  const at = (x, y) => [box.x + (x + .5) * box.width / 11, box.y + (y + .5) * box.height / 12]
   await a.page.mouse.move(...at(1, 1))
   await a.page.mouse.down()
   await a.page.mouse.move(...at(8, 8))
@@ -216,7 +216,7 @@ try {
     near(await pin(3), { x: x + 40, y: y + 40 }, 'one finger moves the zoomed map')
     assert.equal(await a.page.getByRole('dialog').count(), 0, 'dragging picks nothing')
     await a.shot('areas-zoomed')
-    await a.page.waitForTimeout(500) // a tap within milliseconds of a swipe belongs to the swipe
+    await a.page.waitForTimeout(700) // the browser takes a touch right after a quick drag as stopping the drag, not as a tap
     await a.page.touchscreen.tap(x + 40, y + 40)
     await a.page.getByRole('dialog').waitFor()
     await a.page.keyboard.press('Escape')

@@ -1,15 +1,17 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { randomUUID } from 'node:crypto'
-import { designText, isDrawing, parseDesign } from '../shared/lighter.ts'
-import { ALL_TAGS, ANSWERS, DURATIONS, MAP, MAX_TAGS, VISIBILITIES } from '../shared/model.ts'
+import { readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { designText, isDrawing, parseDesign, widened } from '../shared/lighter.ts'
+import { ALL_TAGS, ANSWERS, DURATIONS, MAP, MAX_TAGS, type Status, VISIBILITIES } from '../shared/model.ts'
 import { authRoutes, findSession, leaveGroup, requireFresh } from './auth.ts'
 import { Busy, token } from './crypto.ts'
 import { ALERT_KEEP, type Db, type Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
 import { live } from './live.ts'
 import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
-import { defaultCode, adminPlaces, board, common, flirts, members, news, places, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
+import { adminPlaces, adminStats, board, common, defaultCode, flirts, members, news, places, profile, publicStats, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
 
 const MIN = 60_000
 const MAX_MEMBERS = 50
@@ -28,7 +30,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (role !== u.role) db.run('UPDATE users SET role = ? WHERE id = ?', role, u.id)
   }
   const stream = live(db, cfg)
-  const deps: Deps = { db, cfg, limit: limiter(), changed: stream.changed }
+  const deps: Deps = { db, cfg, limit: limiter(), changed: stream.changed, leaving: id => callOff(id, 'sender_id = ?', id) }
   const { limit, changed } = deps
   const app = new Hono<Env>().basePath('/app')
   const api = new Hono<Env>()
@@ -63,6 +65,22 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   }
 
   api.get('/config', c => c.json({ vapid: cfg.vapid.publicKey }))
+  // For everyone, signed in or not, and for a monitor: an error here (503 or 500) means the app is down.
+  const since = Date.now()
+  const backupAt = () => {
+    try {
+      const at = readdirSync(cfg.backups!).filter(f => /^kippr-[\d-]+\.db$/.test(f)).map(f => statSync(join(cfg.backups!, f)).mtimeMs)
+      return at.length ? Math.round(Math.max(...at)) : null
+    } catch { return null }
+  }
+  api.get('/status', c => c.json({
+    since, online: stream.online(), backupAt: backupAt(),
+    version: db.get("SELECT version FROM notices WHERE version <> '' ORDER BY created_at DESC LIMIT 1")?.version ?? '', // also proves the database answers
+  } satisfies Status))
+  api.get('/numbers', c => {
+    const all = adminStats(db, stream.online(), stream.peak())
+    return c.json(findSession(db, c)?.user.role ? all : publicStats(all))
+  })
   api.route('/', authRoutes(deps, requireUser))
   api.use('*', requireUser)
 
@@ -99,7 +117,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return ok(c)
   })
   api.put('/me/lighter', async c => {
-    const lighter = text((await body(c)).lighter, 200)
+    const lighter = widened(text((await body(c)).lighter, 200))
     if (lighter && !parseDesign(lighter)) throw new Fail(400, 'bad_request')
     db.run('UPDATE users SET lighter = ? WHERE id = ?', lighter, c.get('user').id)
     return ok(c)
@@ -242,7 +260,9 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return ok(c)
   })
   api.delete('/groups/:id', c => {
-    db.run('DELETE FROM groups WHERE id = ?', group(c, true).id)
+    const g = group(c, true)
+    callOff(c.get('user').id, 'group_id = ?', g.id)
+    db.run('DELETE FROM groups WHERE id = ?', g.id)
     return ok(c)
   })
   api.put('/groups/:id/mute', async c => {
@@ -258,6 +278,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
   api.delete('/groups/:id/members/:user', c => {
     const target = c.req.param('user'), self = target === c.get('user').id, g = group(c, !self)
+    callOff(c.get('user').id, 'sender_id = ? AND group_id = ?', target, g.id)
     db.tx(() => leaveGroup(db, g.id, target))
     return ok(c)
   })
@@ -330,6 +351,11 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     const when = new Date(plan.starts_at).toLocaleString(en ? 'en-GB' : 'de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })
     return { title: title(en), body: [when, a && (en ? a.name_en : a.name_de)].filter(Boolean).join(', '), url: '/app/alert', tag: 'plan-' + plan.id }
   }
+  /** For meetups that end without their host cancelling: tells the host and everyone coming, except whoever caused it. No sender, so the message outlasts the host's account. */
+  const callOff = (actor: string, where: string, ...params: string[]) => {
+    for (const plan of db.all(`SELECT * FROM alerts WHERE planned AND starts_at > ? AND ${where}`, Date.now(), ...params))
+      notify(null, [plan.sender_id, ...coming(plan)].filter(id => id !== actor), meet(plan, en => en ? 'Meetup cancelled' : 'Treffen fällt aus'))
+  }
   api.post('/groups/:id/plan', async c => {
     const b = await body(c), g = group(c), u = c.get('user'), now = Date.now()
     const plan = { id: randomUUID(), sender_id: u.id, area: area(b.area).slug, starts_at: b.at as number }, open = oneOf(b.open, [true, false])
@@ -389,8 +415,10 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (id !== me && db.get('SELECT 1 FROM users WHERE id = ?', id)) db.tx(() => {
       db.run('INSERT INTO blocks VALUES (?,?) ON CONFLICT DO NOTHING', me, id)
       // They vanish from the owner's member list, so the owner could no longer remove them by hand.
-      for (const g of db.all('SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id WHERE g.owner_id = ? AND m.user_id = ?', me, id))
+      for (const g of db.all('SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id WHERE g.owner_id = ? AND m.user_id = ?', me, id)) {
+        callOff(me, 'sender_id = ? AND group_id = ?', id, g.id)
         leaveGroup(db, g.id, id)
+      }
       db.run('DELETE FROM pings WHERE (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?)) OR (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?))', me, id, id, me)
     })
     return ok(c)
@@ -500,6 +528,9 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
   /** Takes everything off the map. Hidden, not erased: statistics still need the names, and it can be undone. */
   api.delete('/admin/spots', c => {
+    // The meetups it ends cannot be brought back, so it is not for every moderator.
+    if (c.get('user').role !== 'admin') throw new Fail(404, 'gone')
+    requireFresh(c)
     for (const p of places(db, cfg.areas)) if (!p.hidden) save(p.slug, 'hidden', p.code, [p.name_de, p.name_en, p.where_de, p.where_en, p.x, p.y])
     return ok(c)
   })
@@ -568,7 +599,11 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (target?.role && c.get('user').role !== 'admin') throw new Fail(403, 'is_mod')
     db.tx(() => {
       db.run('UPDATE users SET suspended = ? WHERE id = ?', suspended ? 1 : 0, id)
-      if (suspended) for (const t of ['sessions', 'checkins']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, id)
+      if (!suspended) return
+      for (const t of ['sessions', 'checkins']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, id)
+      // Their meetups would stay hidden and come back with the account, so they end here, and the guests hear of it.
+      callOff(id, 'sender_id = ?', id)
+      db.run('DELETE FROM alerts WHERE sender_id = ? AND planned AND starts_at > ?', id, Date.now())
     })
     return ok(c)
   })

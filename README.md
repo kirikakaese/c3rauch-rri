@@ -52,5 +52,6 @@ npm test                   # types and API tests
 npm run e2e                # two phones in a real browser, needs Playwright: npm i --no-save playwright
 npm run areas              # compare smoking areas with c3nav, add "-- --write" to save
 npm run qr                 # rebuild the QR sheet after areas change
+npm run infobeamer         # rebuild deploy/infobeamer.html, the slide for the screens; deploy/infobeamer.jpg is a 1920x1080 screenshot of it. Also deploy/pixelflut.html, the small banner for Pixelflut walls (deploy/pixelflut.png, 440x140)
 npm run site-lighters      # redraw site/img after changing shared/lighter.ts
 ```

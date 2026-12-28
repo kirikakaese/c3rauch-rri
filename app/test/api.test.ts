@@ -3,14 +3,16 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { createHash, createSign, generateKeyPairSync } from 'node:crypto'
 import { test } from 'node:test'
 import * as webpush from 'web-push'
-import { BLANK, designText, lighterFor, lighterShapes, parseDesign } from '../shared/lighter.ts'
+import { BLANK, designText, lighterFor, lighterShapes, parseDesign, widened } from '../shared/lighter.ts'
 import type { State } from '../shared/model.ts'
 import { createApp } from '../server/app.ts'
 import { createSession, newRecoveryCodes } from '../server/auth.ts'
 import { totp, totpStep } from '../server/crypto.ts'
 import { cleanup, openDb } from '../server/db.ts'
+import { clientIp } from '../server/http.ts'
 import { allowedEndpoint } from '../server/push.ts'
 
 const ORIGIN = 'http://localhost:5173'
@@ -110,6 +112,37 @@ test('passkey account can use a recovery code once, and never loses its last met
   db.run('UPDATE sessions SET fresh_until = 0')
   for (const [m, p] of [['DELETE', '/account/me'], ['POST', '/account/recovery'], ['POST', '/account/passkeys/options'], ['DELETE', '/account/passkeys/k'], ['POST', '/account/password'], ['POST', '/account/totp']] as const)
     assert.equal((await u.do(m, p, m === 'POST' ? {} : undefined)).body.error, 'reauth', p)
+})
+
+test('passkey: a real signature signs in and confirms only its own account', async () => {
+  const { db, call, user } = setup(), ada = user('ada'), eve = user('eve')
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' }), jwk = publicKey.export({ format: 'jwk' })
+  // The public key as the authenticator sends it (COSE, ES256).
+  db.run("INSERT INTO passkeys VALUES ('ZXZl', ?, ?, 0, '[]', 0)", eve.id,
+    Buffer.concat([Buffer.from('a5010203262001215820', 'hex'), Buffer.from(jwk.x!, 'base64url'), Buffer.from('225820', 'hex'), Buffer.from(jwk.y!, 'base64url')]))
+  let counter = 0 // has to grow with every use
+  const sign = (challenge: string, key = privateKey) => {
+    const client = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge, origin: ORIGIN }))
+    const auth = Buffer.concat([createHash('sha256').update('localhost').digest(), Buffer.from([5, 0, 0, 0, ++counter])])
+    const signature = createSign('sha256').update(Buffer.concat([auth, createHash('sha256').update(client).digest()])).sign(key)
+    return { id: 'ZXZl', rawId: 'ZXZl', type: 'public-key', clientExtensionResults: {},
+      response: { clientDataJSON: client.toString('base64url'), authenticatorData: auth.toString('base64url'), signature: signature.toString('base64url') } }
+  }
+  const start = async (cookie: string, path: string) => (await call(cookie, 'POST', path, {})).body
+
+  let s = await start('', '/signin/passkey/options')
+  assert.equal((await call('', 'POST', '/signin/passkey/verify', { flow: s.flow, response: sign(s.options.challenge, generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey) })).status, 401, 'wrong key')
+  s = await start('', '/signin/passkey/options')
+  const signedIn = await call('', 'POST', '/signin/passkey/verify', { flow: s.flow, response: sign(s.options.challenge) })
+  assert.equal((await call(signedIn.cookie, 'GET', '/state')).body.state.me.handle, 'eve')
+
+  db.run('UPDATE sessions SET fresh_until = 0')
+  s = await start(eve.cookie, '/account/reauth/options')
+  assert.equal((await ada.do('POST', '/account/reauth/passkey', { flow: s.flow, response: sign(s.options.challenge) })).status, 401, "another account's passkey")
+  assert.equal((await ada.do('POST', '/account/recovery', {})).body.error, 'reauth')
+  s = await start(eve.cookie, '/account/reauth/options')
+  assert.equal((await eve.do('POST', '/account/reauth/passkey', { flow: s.flow, response: sign(s.options.challenge) })).status, 200)
+  assert.equal((await eve.do('POST', '/account/recovery', {})).body.codes.length, 10)
 })
 
 test('visibility matrix, for the grid and the stream', async () => {
@@ -273,8 +306,26 @@ test('own lighters: strictly checked, and seen by everyone who sees the person',
 
   assert.ok(parseDesign(designText(lighterFor('a'))))
   assert.equal(designText(parseDesign('blue.gold.heart.round')!), 'blue.gold.heart.round')
-  // 25 red pixels: two full rows and half of the third.
-  assert.match(lighterShapes(parseDesign(drawn)!, 1, false), /d="M20 126h60v6h-60zM20 132h60v6h-60zM20 138h30v6h-30z"/)
+  // 25 red pixels: two full rows of 11 and three in the third.
+  assert.match(lighterShapes(parseDesign(drawn)!, 1, false), /d="M20 129\.27h60\.1v5\.55h-60\.1zM20 134\.73h60\.1v5\.55h-60\.1zM20 140\.18h16\.46v5\.55h-16\.46z"/)
+  // A phone still running the old version sends 10 wide drawings. They are kept, not refused.
+  assert.equal((await a.do('PUT', '/me/lighter', { lighter: 'blue.gold.' + '0123456789'.repeat(12) })).status, 200)
+  assert.equal((await a.state()).me.lighter, 'blue.gold.' + '0123456789-'.repeat(12))
+})
+
+test('drawings from the 10 wide canvas get an empty column on the right, once', () => {
+  const old = '0123456789'.repeat(12), wide = '0123456789-'.repeat(12)
+  assert.equal(widened(`red.gold.${old}.round`), `red.gold.${wide}.round`)
+  for (const same of [`red.gold.${wide}`, 'red.gold.heart', '']) assert.equal(widened(same), same)
+  assert.equal(parseDesign(`red.gold.${old}`), null)
+  const dir = mkdtempSync(join(tmpdir(), 'kippr-')), file = join(dir, 'old.db')
+  for (let i = 0; i < 3; i++) {
+    const db = openDb(file)
+    if (!i) db.run("INSERT INTO users (id, handle, lighter, adult_confirmed, created_at) VALUES ('1', 'old', ?, 1, 0)", `red.gold.${old}`)
+    else assert.equal(parseDesign(db.get('SELECT lighter FROM users')!.lighter)!.art, wide)
+    db.close()
+  }
+  rmSync(dir, { recursive: true })
 })
 
 test('a database from before own lighters keeps its accounts', () => {
@@ -368,8 +419,44 @@ test('meetups: announced, answered by the group, reminded once, cancelled', asyn
   assert.deepEqual(pushed.at(-1), [b.id])
   for (let i = 0; i < 3; i++) assert.equal((await plan(b, at)).status, 200)
   assert.equal((await plan(b, at)).status, 409)
+  await c.do('PUT', `/alerts/${(await c.state()).alerts[0]!.id}/answer`, { answer: 'coming' })
   await b.do('DELETE', `/groups/${g.id}/members/${b.id}`)
   assert.equal((await a.state()).alerts.length, 0, 'plans leave with the planner')
+  const off = async (u: typeof a) => (await u.do('GET', '/news')).body.filter((n: any) => n.title === 'Treffen fällt aus').length
+  assert.deepEqual([await off(c), await off(b), await off(a)], [1, 0, 0], 'whoever was coming hears of it, the one leaving does not')
+
+  // The same when the host is removed, suspended, deletes the account, or the group goes.
+  const boss = setup(['boss']), admin = boss.user('boss'), host = boss.user('host'), guest = boss.user('guest'), g2 = await boss.group(admin, host, guest)
+  const told = async () => (await guest.do('GET', '/news')).body.filter((n: any) => n.title === 'Treffen fällt aus').length
+  const again = async (by = host) => {
+    assert.equal((await by.do('POST', `/groups/${g2.id}/plan`, { area: A, at, open: false })).status, 200)
+    await guest.do('PUT', `/alerts/${(await guest.state()).alerts.find(x => x.planned)!.id}/answer`, { answer: 'coming' })
+  }
+  await again()
+  await admin.do('DELETE', `/groups/${g2.id}/members/${host.id}`)
+  assert.equal(await told(), 1, 'removed')
+  await boss.call(host.cookie, 'POST', '/invites/' + g2.token, {})
+  await again()
+  await admin.do('PUT', '/admin/users/' + host.id, { suspended: true })
+  assert.equal(await told(), 2, 'suspended')
+  await admin.do('PUT', '/admin/users/' + host.id, { suspended: false })
+  assert.equal((await guest.state()).alerts.length, 0, 'and it does not come back')
+  const back = { ...host, cookie: 'kippr=' + createSession(boss.db, host.id, 'test') }
+  assert.equal((await boss.call(back.cookie, 'POST', `/groups/${g2.id}/plan`, { area: A, at, open: false })).status, 200)
+  await guest.do('PUT', `/alerts/${(await guest.state()).alerts.find(x => x.planned)!.id}/answer`, { answer: 'coming' })
+  assert.equal((await boss.call(back.cookie, 'DELETE', '/account/me')).status, 200)
+  assert.equal(await told(), 3, 'account deleted')
+  await again(admin)
+  await admin.do('DELETE', '/groups/' + g2.id)
+  assert.equal(await told(), 4, 'group deleted')
+})
+
+test('rate limits count an IPv6 network once, however it is written', () => {
+  const ip = (x: string) => clientIp({ req: { header: () => x } } as any, { trustProxy: true } as any)
+  assert.equal(ip('2001:db8::1'), ip('2001:db8::ffff:2'))
+  assert.equal(ip('1.1.1.1, 2001:db8:1:2:3:4:5:6'), '2001:db8:1:2')
+  assert.notEqual(ip('2001:db8:0:1::1'), ip('2001:db8::1'))
+  assert.equal(ip('203.0.113.7'), '203.0.113.7')
 })
 
 test('splash: welcome once, then every update once, not for people who joined later', async () => {
@@ -431,7 +518,7 @@ test('news: posts for everyone by moderators, own messages, unread count', async
   assert.deepEqual(await mine(c), [], 'not in the group')
   await a.do('POST', '/blocks', { userId: b.id })
   assert.deepEqual(await mine(a), [], 'blocked')
-  await a.do('PUT', '/me/lighter', { lighter: 'blue.gold.' + '1'.repeat(120) + '.round' })
+  await a.do('PUT', '/me/lighter', { lighter: 'blue.gold.' + '1'.repeat(BLANK.length) + '.round' })
   await boss.do('DELETE', `/admin/users/${a.id}/drawing`)
   assert.equal((await a.state()).me.lighter, 'blue.gold.plain.round')
   assert.deepEqual(await mine(a), ['Dein Bild wurde entfernt'])
@@ -478,7 +565,7 @@ test('open meetups: joinable by anyone, without names or the group; counted; lea
 })
 
 test('smoking spots: suggest, approve, reject, edit and hide', async () => {
-  const { user, group, here, pushed } = setup(['boss']), boss = user('boss'), a = user('a'), b = user('b')
+  const { db, user, group, here, pushed } = setup(['boss']), boss = user('boss'), a = user('a'), b = user('b')
   const spot = { name: 'Hof', where: 'Hinter Halle B7', note: 'Aschenbecher steht da', x: 300.5, y: 250 }
   for (const bad of [{ ...spot, name: '' }, { ...spot, note: '' }, { ...spot, x: 0 }, { ...spot, y: '250' }, { ...spot, x: null }, { ...spot, y: 9999 }])
     assert.equal((await a.do('POST', '/spots', bad)).status, 400)
@@ -530,6 +617,12 @@ test('smoking spots: suggest, approve, reject, edit and hide', async () => {
   // Everything can go at once. It ends what happens there, keeps suggestions, and can be undone.
   assert.equal((await here(b, 'all')).status, 200)
   assert.equal((await b.do('DELETE', '/admin/spots')).status, 404)
+  db.run("UPDATE users SET role = 'mod' WHERE id = ?", b.id)
+  assert.equal((await b.do('DELETE', '/admin/spots')).status, 404, 'admins only')
+  db.run("UPDATE users SET role = '' WHERE id = ?", b.id)
+  db.run('UPDATE sessions SET fresh_until = 0 WHERE user_id = ?', boss.id)
+  assert.equal((await boss.do('DELETE', '/admin/spots')).body.error, 'reauth')
+  db.run('UPDATE sessions SET fresh_until = ? WHERE user_id = ?', Date.now() + 60_000, boss.id)
   await b.do('POST', '/spots', { name: 'Rampe', where: 'Hinter B4', note: 'Aschenbecher', x: 300, y: 300 })
   const pending = async () => (await list()).filter(s => s.status === 'pending').length, waiting = await pending()
   assert.ok(waiting > 0)
@@ -569,4 +662,29 @@ test('smoking spots: suggest, approve, reject, edit and hide', async () => {
   assert.equal((await b.state()).checkin, null)
   await boss.do('POST', '/admin/spots', edit)
   assert.ok(await at('spot-' + (last + 1)))
+})
+
+test('status and totals are public and name nobody; small numbers are blurred for all but moderators', async () => {
+  const { db, call, user, here, group } = setup(['boss']), boss = user('boss'), a = user('a'), b = user('b')
+  const status = await call('', 'GET', '/status')
+  assert.equal(status.status, 200)
+  assert.deepEqual(Object.keys(status.body).sort(), ['backupAt', 'online', 'since', 'version'])
+  db.run('UPDATE users SET created_at = ?', Date.now())
+  db.run("UPDATE users SET suspended = 1, lang = 'en' WHERE id = ?", b.id)
+  await here(a)
+  await group(boss, a)
+  await a.do('POST', '/smokes', { n: 1 })
+  await a.stream()
+  const s = (await boss.do('GET', '/numbers')).body
+  for (const cookie of ['', a.cookie]) {
+    const open = (await call(cookie, 'GET', '/numbers')).body
+    assert.deepEqual(open.people, { all: 3, today: 3, signedIn: 3, online: 0, peak: '1-2', passkey: 0, password: 0, en: '1-2' }, 'nothing about suspensions')
+    assert.deepEqual(open.now, { here: '1-2', soon: 0, alerts: 0, plans: 0, open: 0 })
+    assert.deepEqual(open.totals, { groups: '1-2', inGroups: '1-2', devices: 0, counting: '1-2', smoked: null, wrapped: 0, board: 0, spots: 0 }, 'nothing about reports')
+  }
+  assert.deepEqual(s.people, { all: 3, today: 3, signedIn: 3, online: 0, peak: 1, passkey: 0, password: 0, en: 1, suspended: 1 })
+  assert.deepEqual(s.days.map((d: any) => d.n), [0, 0, 0, 0, 0, 0, 3])
+  assert.deepEqual(s.now, { here: 1, soon: 0, alerts: 0, plans: 0, open: 0 })
+  assert.deepEqual(s.totals, { groups: 1, inGroups: 2, devices: 0, counting: 1, smoked: null, wrapped: 0, board: 0, spots: 0, pending: 0, reports: 0 })
+  assert.ok(!JSON.stringify(s).includes('boss'), 'no names')
 })

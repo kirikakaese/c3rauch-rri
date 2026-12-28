@@ -315,7 +315,7 @@ export function News() {
   </>
 }
 
-const Bars = ({ days, mark }: { days: Smokes['days']; mark?: string }) => {
+export const Bars = ({ days, mark }: { days: Smokes['days']; mark?: string }) => {
   const max = Math.max(1, ...days.map(d => d.n))
   return <ol class="bars">{days.map(d => <li key={d.day} class={d.day === mark ? 'now' : ''}><b>{d.n}</b><i style={{ height: `${d.n / max * 7}rem` }} /><small>{weekday(d.day)}</small></li>)}</ol>
 }
@@ -471,7 +471,8 @@ export function Admin() {
   if (!d) return <p>{t('loading')}</p>
   return <><header class="head"><h1>{t('admin')}</h1><Art svg={trojan} /></header>
     <ul class="rows"><Row icon="map" label={t('ed_title')} value={t('ed_row')} to="/admin/map" />
-      <Row icon="qr" label={t('qr_codes')} value={t('qr_row')} to="/admin/qr" /></ul>
+      <Row icon="qr" label={t('qr_codes')} value={t('qr_row')} to="/admin/qr" />
+      <Row icon="chart" label={t('as_title')} value={t('as_row')} to="/numbers" /></ul>
     {me.role === 'admin' && <Mods />}
     {!d.reports.length && <p class="empty">{t('admin_none')}</p>}
     <ul class="list">{d.reports.map(r => <li>{r.userId && <Lighter of={r} />}<div><h2>{r.handle}</h2><p>{r.reason}</p>{r.bio && <p class="muted">{t('bio')}: {r.bio}</p>}

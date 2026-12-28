@@ -1,4 +1,5 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { widened } from '../shared/lighter.ts'
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -111,6 +112,9 @@ export function openDb(path: string) {
   add('alerts', 'open', 'INTEGER NOT NULL DEFAULT 0')
   // The short label on the map. Empty: the number from the slug, which never changes, so printed QR codes stay valid.
   add('spots', 'code', "TEXT NOT NULL DEFAULT ''")
+  // Drawings became one column wider. Saved ones get the new column once; after that none has the old length.
+  for (const u of raw.prepare("SELECT id, lighter FROM users WHERE length(lighter) > 120").all() as Row[])
+    if (widened(u.lighter) !== u.lighter) raw.prepare('UPDATE users SET lighter = ? WHERE id = ?').run(widened(u.lighter), u.id)
   const cache = new Map<string, ReturnType<typeof raw.prepare>>()
   const stmt = (sql: string) => {
     let s = cache.get(sql)

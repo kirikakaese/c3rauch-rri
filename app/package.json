@@ -30,6 +30,7 @@
     "areas": "node scripts/areas.ts",
     "keys": "node scripts/keys.ts",
     "qr": "node scripts/qr-sheet.ts",
+    "infobeamer": "node scripts/infobeamer.ts",
     "site-lighters": "node scripts/site-lighters.ts"
   }
 }

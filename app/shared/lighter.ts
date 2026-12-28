@@ -22,7 +22,10 @@ export type Pattern = keyof typeof PATTERNS
 
 /** `art` is a sticker name or a drawing: one character per pixel, a digit for a colour, "-" for empty. */
 export type Design = { color: Color; cap: Cap; art: string; round?: boolean }
-export const COLS = 10, ROWS = 12, PIXEL = 6, TOP = 126, BLANK = '-'.repeat(COLS * ROWS)
+// The body is 60 wide, so the pixels are a little under 6. The drawing sits around the middle of the body, like the stickers.
+export const COLS = 11, ROWS = 12, PIXEL = 60 / COLS, TOP = 162 - ROWS * PIXEL / 2, BLANK = '-'.repeat(COLS * ROWS)
+/** Drawings were 10 wide at first. This adds the empty column on the right; anything else comes back unchanged. */
+export const widened = (design: string) => design.replace(/(?<=\.)[-\d]{120}(?=\.|$)/, art => art.replace(/.{10}/g, '$&-'))
 export const isDrawing = (art: string) => /^[-\d]+$/.test(art) && art.length === BLANK.length
 export const designText = (d: Design) => `${d.color}.${d.cap}.${d.art}${d.round ? '.round' : ''}`
 /** Reads a saved design. Anything unknown gives null, so nothing a user sends reaches the SVG as text. */
@@ -31,13 +34,15 @@ export function parseDesign(s: string): Design | null {
   return !rest.length && (round === undefined || round === 'round') && Object.hasOwn(COLORS, color) && Object.hasOwn(CAPS, cap) && (Object.hasOwn(PATTERNS, art) || isDrawing(art))
     ? { color: color as Color, cap: cap as Cap, art, ...(round && { round: true }) } : null
 }
+const px = (n: number) => Math.round(n * 100) / 100
 const drawing = (art: string) => Object.values(COLORS).map((c, i) => {
   let d = ''
   for (const m of art.matchAll(new RegExp(`${i}+`, 'g')))
     // A run may wrap into the next row, so cut it at row ends.
     for (let at = m.index, end = at + m[0].length; at < end;) {
       const n = Math.min(end - at, COLS - at % COLS)
-      d += `M${20 + at % COLS * PIXEL} ${TOP + Math.floor(at / COLS) * PIXEL}h${n * PIXEL}v${PIXEL}h-${n * PIXEL}z`
+      // A hair larger than its cell: pixels that do not sit on whole numbers would otherwise show seams.
+      d += `M${px(20 + at % COLS * PIXEL)} ${px(TOP + Math.floor(at / COLS) * PIXEL)}h${px(n * PIXEL + .1)}v${px(PIXEL + .1)}h-${px(n * PIXEL + .1)}z`
       at += n
     }
   return d && `<path fill="${c}" d="${d}"/>`

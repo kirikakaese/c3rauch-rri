@@ -56,7 +56,7 @@ const useTotp = (db: Db, cfg: Config, user: Row, code: string) => {
 const useRecovery = (db: Db, user: Row, code: string) =>
   db.run('DELETE FROM recovery_codes WHERE user_id = ? AND hash = ?', user.id, sha256(normalizeRecovery(code))) === 1
 
-export function authRoutes({ db, cfg, limit, changed }: Deps, requireUser: any) {
+export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUser: any) {
   const rpID = new URL(cfg.origin).hostname
   const app = new Hono<Env>()
 
@@ -194,8 +194,11 @@ export function authRoutes({ db, cfg, limit, changed }: Deps, requireUser: any) 
   app.post('/signin/password', async c => {
     const b = await body(c), handle = text(b.handle, 24), code = text(b.code, 40)
     const password = typeof b.password === 'string' ? b.password.slice(0, 256) : ''
-    limit('signin:' + clientIp(c, cfg), 300, 10)
-    limit('signin-user:' + handle.toLowerCase(), 10, 10)
+    const ip = clientIp(c, cfg)
+    limit('signin:' + ip, 300, 10)
+    // Per address first: a blocked address no longer counts against the nickname, so one troll cannot lock a person out.
+    limit('signin-user:' + handle.toLowerCase() + ' ' + ip, 10, 10)
+    limit('signin-user:' + handle.toLowerCase(), 50, 10)
     const stored = db.get('SELECT password_hash FROM users WHERE handle = ?', handle)
     const passwordOk = await checkPassword(password, stored?.password_hash ?? null)
     // Read again: the account may have changed while the password was being hashed.
@@ -229,7 +232,8 @@ export function authRoutes({ db, cfg, limit, changed }: Deps, requireUser: any) 
   app.post('/account/reauth/options', async c => c.json(await passkeyChallenge('reauth', c.get('user').id)))
   app.post('/account/reauth/passkey', async c => {
     const b = await body(c)
-    await verifyPasskey(take(b.flow, 'reauth'), b.response)
+    // The flow may come from another account's session, so its passkey proves nothing about this one.
+    if (await verifyPasskey(take(b.flow, 'reauth'), b.response) !== c.get('user').id) throw new Fail(401, 'signin_failed')
     return refresh(c)
   })
   app.post('/account/reauth/totp', async c => {
@@ -295,6 +299,7 @@ export function authRoutes({ db, cfg, limit, changed }: Deps, requireUser: any) 
   app.delete('/account/me', c => {
     requireFresh(c)
     const id = c.get('user').id
+    leaving(id)
     db.tx(() => {
       for (const g of db.all('SELECT id FROM groups WHERE owner_id = ?', id)) leaveGroup(db, g.id, id)
       db.run('DELETE FROM users WHERE id = ?', id)

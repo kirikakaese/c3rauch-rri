@@ -1,5 +1,5 @@
 // Everything one person may see about others is decided here, for the API and the live stream alike.
-import type { AdminPlace, Alert, Area, Board, Me, Meets, Notice, Person, Place, Profile, Ranked, Smokes, Splash, State, Wrapped } from '../shared/model.ts'
+import type { AdminPlace, AdminStats, Alert, Area, Board, Me, Meets, Notice, Person, Place, Profile, Ranked, Smokes, Splash, State, Wrapped } from '../shared/model.ts'
 import { EVENT_DAYS } from '../shared/model.ts'
 import type { Db, Row } from './db.ts'
 
@@ -213,3 +213,33 @@ export const toMe = (u: Row): Me => ({
   ...profile(u, true), lang: u.lang, quietUntil: u.quiet_until, lastVisibility: u.last_visibility,
   hasPassword: u.password_hash !== null,
 })
+
+/** All totals, as the moderators see them. Counts only: no names, and the cigarettes follow the same rule of 3 as everywhere. */
+export function adminStats(db: Db, online: number, peak: number, now = Date.now()): AdminStats {
+  const n = (sql: string, ...p: number[]) => (db.get(sql, ...p)!.n ?? 0) as number
+  const noon = Date.parse(today(now) + 'T12:00:00Z'), joined = db.all('SELECT created_at FROM users WHERE created_at > ?', now - 8 * 86400_000).map(r => today(r.created_at))
+  const days = Array.from({ length: 7 }, (_, i) => new Date(noon - (6 - i) * 86400_000).toISOString().slice(0, 10)).map(day => ({ day, n: joined.filter(d => d === day).length }))
+  const u = db.get('SELECT count(*) n, sum(suspended) suspended, sum(lang = \'en\') en, sum(password_hash IS NOT NULL) password, sum(wrapped) wrapped, sum(board) board FROM users')!
+  const c = db.get("SELECT sum(kind = 'here') here, sum(kind = 'soon') soon FROM checkins WHERE expires_at > ?", now)!
+  const a = db.get('SELECT sum(NOT planned AND created_at > ?) alerts, sum(planned AND starts_at > ?) plans, sum(planned AND open AND starts_at > ?) open FROM alerts', now - ALERT_SHOWN, now, now)!
+  const s = db.get("SELECT sum(status = 'live' AND slug LIKE 'spot-%') live, sum(status = 'pending') pending FROM spots")!
+  const smoked = db.get('SELECT sum(n) n, count(DISTINCT user_id) people FROM smokes')!
+  return {
+    days,
+    people: {
+      all: u.n, today: days.at(-1)!.n, signedIn: n('SELECT count(DISTINCT user_id) n FROM sessions WHERE expires_at > ?', now), online, peak,
+      passkey: n('SELECT count(DISTINCT user_id) n FROM passkeys'), password: u.password ?? 0, en: u.en ?? 0, suspended: u.suspended ?? 0,
+    },
+    now: { here: c.here ?? 0, soon: c.soon ?? 0, alerts: a.alerts ?? 0, plans: a.plans ?? 0, open: a.open ?? 0 },
+    totals: {
+      groups: n('SELECT count(*) n FROM groups'), inGroups: n('SELECT count(DISTINCT user_id) n FROM group_members'), devices: n('SELECT count(*) n FROM push_subscriptions'),
+      counting: smoked.people, smoked: sum(smoked), wrapped: u.wrapped ?? 0, board: u.board ?? 0, spots: s.live ?? 0, pending: s.pending ?? 0, reports: n('SELECT count(*) n FROM reports'),
+    },
+  }
+}
+/** The totals as everyone else sees them: nothing about moderation, and no number small enough to point at a person. */
+export function publicStats(s: AdminStats): AdminStats {
+  const { suspended, ...people } = s.people, { pending, reports, ...totals } = s.totals
+  const blur = <T extends object>(group: T) => Object.fromEntries(Object.entries(group).map(([k, n]) => [k, n === 1 || n === 2 ? '1-2' : n])) as T
+  return { days: s.days, people: blur(people), now: blur(s.now), totals: blur(totals) }
+}

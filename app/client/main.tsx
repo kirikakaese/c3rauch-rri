@@ -8,6 +8,7 @@ import { errorText, type Key, lang, setLang, t } from './i18n.ts'
 import { Admin, AlertPage, AreaLanding, Areas, Group, Groups, Invite, MePage, News, Now, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
 import { QrSheets } from './posters.tsx'
 import { MapEditor } from './spots.tsx'
+import { NumbersPage, StatusPage } from './status.tsx'
 import * as push from './push.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { Defs, Link, Logo, SplashScreen } from './ui.tsx'
@@ -56,6 +57,8 @@ function App() {
   const page = () => {
     if (codes) return <Codes codes={codes} onDone={() => { setCodes(null); void begin() }} />
     if (path === '/privacy') return <Privacy />
+    if (path === '/status') return <StatusPage />
+    if (path === '/numbers') return <NumbersPage />
     if (!live.ready) return <p>{t('loading')}</p>
     if (!live.state) {
       if (path === '/signup') return <SignUp onCodes={setCodes} />
@@ -89,7 +92,7 @@ function App() {
     <Defs />
     <main tabIndex={-1}>{page()}</main>
     <footer>
-      <Link to="/privacy">{t('privacy')}</Link><a href="/impressum.html">{t('legal')}</a><a href="/datenschutz.html">{t('legal_privacy')}</a>
+      <Link to="/privacy">{t('privacy')}</Link><Link to="/status">{t('status')}</Link><Link to="/numbers">{t('as_title')}</Link><a href="/impressum.html">{t('legal')}</a><a href="/datenschutz.html">{t('legal_privacy')}</a>
       {!signedIn && <button class="plain" onClick={() => { setLang(lang === 'de' ? 'en' : 'de'); go(path, true); setToast(null); void begin() }}>{lang === 'de' ? 'English' : 'Deutsch'}</button>}
     </footer>
     {signedIn && !codes && <nav aria-label="Kippr"><Logo />{([['now', 'flame'], ['areas', 'map'], ['alert', 'alarm'], ['groups', 'users'], ['stats', 'chart'], ['me', 'user']] as [Key, IconName][]).map(([k, icon]) => {
