@@ -15,5 +15,10 @@
   { "version": "2.0.1", "title": "Shorter breaks", "body": [
     "- Check in for 5, 10 or 20 minutes. 10 is preselected.",
     "- Need longer? Every tap on +10 min adds 10 minutes."
+  ] },
+  { "version": "2.1", "title": "News, sorted", "body": [
+    "- News now has two tabs: one for your notifications and big updates, one for all patch notes.",
+    "- Small updates only show up under patch notes and no longer pop up when you open Kippr.",
+    "- The check-in slider moved from Home into the check-in sheet, so it's one step less."
   ] }
 ]

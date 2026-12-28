@@ -477,6 +477,11 @@ test('splash: welcome once, then every update once, not for people who joined la
   await post('1.5')
   await a.do('PUT', '/splash/seen', { id: first.id })
   assert.equal(((await a.state()).splash as { version: string }).version, '1.5', 'closing the old one does not hide the newer one')
+  const before = (await a.state()).unread
+  db.run("INSERT INTO notices VALUES ('small',NULL,NULL,'Small','','',?,NULL,'1.5.1')", Date.now() + 10)
+  assert.equal(((await a.state()).splash as { version: string }).version, '1.5', 'a small update has no splash')
+  assert.equal((await a.state()).unread, before, 'and nothing on the bell')
+  assert.ok((await a.do('GET', '/news')).body.some((n: { id: string }) => n.id === 'small'))
   db.run("UPDATE users SET splash_seen = 0, created_at = ? WHERE handle = 'a'", Date.now() + 1000)
   assert.equal((await a.state()).splash, 'welcome')
 })

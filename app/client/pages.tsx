@@ -33,12 +33,11 @@ function MyStatus() {
     <div>
       <h2>{active ? placeOf(active.area) : t('inside')}</h2>
       <p>{active ? `${t(here ? 'minutes_left' : 'starts_in', { n: minutesLeft(active.expiresAt - (here ? 0 : 5 * 60_000), now) })}, ${t(`seen_${active.visibility}` as Key)}` : t('inside_hint')}</p>
-      <div class="actions">{!active ? <button onClick={() => setOpen('soon')}>{t('in_five')}</button>
+      <div class="actions">{!active ? <><button class="primary" onClick={() => setOpen('here')}>{t('checkin')}</button><button onClick={() => setOpen('soon')}>{t('in_five')}</button></>
         : here ? <button onClick={() => run(() => api('POST', '/checkin/extend', {}))}>{t('extend')}</button>
-        : <button onClick={() => run(() => api('DELETE', '/checkin'))}>{t('cancel_soon')}</button>}</div>
+        : <><button class="primary" onClick={() => run(() => api('POST', '/checkin', { area: active.area, kind: 'here', minutes: 10, visibility: active.visibility }))}>{t('arrived')}</button><button onClick={() => run(() => api('DELETE', '/checkin'))}>{t('cancel_soon')}</button></>}</div>
     </div>
-    {here ? <Slide key="out" label={t('slide_out')} icon="leave" onDone={() => run(() => api('DELETE', '/checkin'))} />
-      : <Slide key="in" label={t('slide_in')} icon="flame" onDone={() => !active ? setOpen('here') : run(() => api('POST', '/checkin', { area: active.area, kind: 'here', minutes: 10, visibility: active.visibility }))} />}
+    {here && <Slide label={t('slide_out')} icon="leave" onDone={() => run(() => api('DELETE', '/checkin'))} />}
     <CheckinDialog kind={open} onClose={() => setOpen(null)} />
   </section>
 }
@@ -285,7 +284,7 @@ export function Invite({ token }: { token: string }) {
 }
 
 export function News() {
-  const s = useState$(), { run } = useUi(), [items, setItems] = useState<Notice[] | null>(null)
+  const s = useState$(), { run } = useUi(), [items, setItems] = useState<Notice[] | null>(null), [tab, setTab] = useState<'news' | 'patch'>('news')
   const [title, setTitle] = useState(''), [text, setText] = useState(''), [push, setPush] = useState(false), [version, setVersion] = useState(''), [busy, setBusy] = useState(false)
   // Load first, then mark as read, so that new entries still stand out while this page is open.
   const load = async () => {
@@ -294,6 +293,8 @@ export function News() {
     if (list.some(n => n.unread)) await api('PUT', '/news/seen', {})
   }
   useEffect(() => { if (!items || s.unread) void run(load) }, [s.unread])
+  // Small updates like 2.0.1 are only under patch notes.
+  const shown = items?.filter(n => tab === 'patch' ? n.version : n.version.split('.').length < 3)
   return <>
     <header class="top"><Link class="round" to="/" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('news')}</h1><Art svg={post} cls="post" /></header>
     {s.me.role && <details class="card"><summary>{t('news_write')}</summary><form onSubmit={async e => {
@@ -307,8 +308,9 @@ export function News() {
       <Field label={`${t('news_version')} (${t('optional')})`} hint={t('news_version_hint')}><input maxLength={12} placeholder="1.4" value={version} onInput={e => setVersion(e.currentTarget.value)} /></Field>
       <label class="check"><input type="checkbox" checked={push} onChange={e => setPush(e.currentTarget.checked)} /><span>{t('news_push')}</span></label>
       <button class="primary" disabled={busy}>{t('news_send')}</button></form></details>}
-    {!items ? <p>{t('loading')}</p> : !items.length ? <p class="empty">{t('news_none')}</p>
-      : <ul class="news">{items.map(n => <li key={n.id} class={`${n.unread ? 'new' : ''}${n.version ? ' update' : ''}`}>
+    <Choice legend={t('stats_show')} value={tab} onChange={setTab} options={[{ value: 'news', label: t('news') }, { value: 'patch', label: t('news_patch') }]} />
+    {!shown ? <p>{t('loading')}</p> : !shown.length ? <p class="empty">{t('news_none')}</p>
+      : <ul class="news">{shown.map(n => <li key={n.id} class={`${n.unread ? 'new' : ''}${n.version ? ' update' : ''}`}>
         {n.version && <b class="version"><Icon name="flame" size={14} />{t('news_update')} v{n.version}</b>}
         <small>{n.unread && <b>{t('news_new')} </b>}{n.team ? t('news_team') : t('news_you')}, {date(n.createdAt)}, {time(n.createdAt)}</small>
         <h2>{n.url ? <Link to={n.url.replace(/^\/app/, '')}>{n.title}</Link> : n.title}</h2>{n.body && <p>{n.body}</p>}

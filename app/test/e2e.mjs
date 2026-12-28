@@ -30,6 +30,8 @@ async function phone(lang) {
   const tap = name => page.getByRole('button', { name, exact: true }).click()
   const nav = name => page.getByRole('navigation').getByRole('link', { name: new RegExp('^' + name) }).click()
   const slide = async name => {
+    await page.waitForTimeout(300) // the sheet slides in
+    await page.getByRole('slider', { name }).scrollIntoViewIfNeeded()
     const box = await page.getByRole('slider', { name }).boundingBox(), y = box.y + box.height / 2
     await page.mouse.move(box.x + 20, y)
     await page.mouse.down()
@@ -178,7 +180,11 @@ try {
   await a.shot('stats')
 
   await a.nav('Home')
+  await a.tap('Einchecken')
+  assert.ok(await a.page.getByRole('dialog').getByLabel('Alle', { exact: true }).isChecked(), 'new accounts start visible to everyone')
+  await a.shot('checkin')
   // A tap on the far end is not a slide, and one let go halfway goes back.
+  await a.page.waitForTimeout(300)
   const inBar = a.page.getByRole('slider', { name: 'Schieben zum Einchecken' }), rail = await inBar.boundingBox()
   await a.page.mouse.click(rail.x + rail.width - 10, rail.y + 20)
   await a.page.mouse.move(rail.x + 20, rail.y + 20)
@@ -187,17 +193,14 @@ try {
   await a.shot('slide-half')
   await a.page.mouse.up()
   assert.equal(await inBar.inputValue(), '0')
-  assert.equal(await a.page.getByRole('dialog').count(), 0)
+  assert.equal(await a.page.getByRole('dialog').count(), 1)
   await a.slide('Schieben zum Einchecken')
-  assert.ok(await a.page.getByRole('dialog').getByLabel('Alle', { exact: true }).isChecked(), 'new accounts start visible to everyone')
-  await a.shot('checkin')
-  await a.page.getByRole('dialog').getByRole('button', { name: 'Einchecken' }).click()
   await a.page.getByRole('slider', { name: 'Schieben zum Auschecken' }).waitFor()
   // B arrives by QR code.
   await b.page.goto(ORIGIN + '/app/a/smoking-8')
   await b.page.getByText('Standing here?').waitFor()
   await b.shot('qr')
-  await b.tap('Check in')
+  await b.slide('Slide to check in')
   await b.page.getByRole('button', { name: '+10 min' }).waitFor()
   await b.page.locator('.tile', { hasText: 'kippe' }).click()
   await b.shot('person')
@@ -288,8 +291,8 @@ try {
   db.close()
   await a.nav('Home')
   await a.page.locator('.tile').waitFor({ state: 'detached', timeout: 15_000 })
-  await a.page.getByRole('slider', { name: 'Schieben zum Einchecken' }).waitFor()
-  await b.page.getByRole('slider', { name: 'Slide to check in' }).waitFor({ timeout: 15_000 })
+  await a.page.getByRole('button', { name: 'Einchecken' }).waitFor()
+  await b.page.getByRole('button', { name: 'Check in' }).waitFor({ timeout: 15_000 })
   // Time ran out, so both are asked how many it were. Nobody has to answer.
   await a.tap('Nicht zählen')
   await b.tap('Do not count')
@@ -307,9 +310,9 @@ try {
 
   // Someone who is only counted: A is told that somebody is there, but not who.
   await a.page.getByText('Niemand Sichtbares draußen').waitFor()
-  await b.slide('Slide to check in')
+  await b.tap('Check in')
   await b.page.getByRole('dialog').getByLabel('Count only').check()
-  await b.page.getByRole('dialog').getByRole('button', { name: 'Check in' }).click()
+  await b.slide('Slide to check in')
   await b.page.getByText('Nobody visible outside').waitFor() // B's own check-in is not "someone"
   await a.page.getByText('Es ist jemand draußen').waitFor()
   await a.shot('hidden')
@@ -325,7 +328,7 @@ try {
   await b.shot('after-done')
   await b.page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
   await b.page.reload()
-  await b.page.getByRole('slider', { name: 'Slide to check in' }).waitFor()
+  await b.page.getByRole('button', { name: 'Check in' }).waitFor()
   assert.equal(await b.page.getByRole('dialog').count(), 0)
   await a.page.getByText('Niemand Sichtbares draußen').waitFor()
 
@@ -423,6 +426,14 @@ try {
   await a.page.getByRole('link', { name: /^Neuigkeiten/ }).click()
   await a.page.getByText('Dein Bild wurde entfernt').waitFor()
   await a.shot('news')
+  // Small updates are only in the second tab, big ones in both.
+  assert.equal(await a.page.getByText('Update v2.0.1').count(), 0)
+  await a.page.getByText('Update v2.0', { exact: true }).waitFor()
+  await a.page.getByLabel('Patchnotes', { exact: true }).check()
+  await a.page.getByText('Update v2.0.1').waitFor()
+  await a.page.getByText('Update v2.0', { exact: true }).waitFor()
+  assert.equal(await a.page.getByText('Dein Bild wurde entfernt').count(), 0)
+  await a.shot('news-patch')
   await a.page.getByRole('link', { name: 'Zurück' }).click()
   await a.page.getByRole('link', { name: 'Neuigkeiten', exact: true }).waitFor()
   await c.page.goto(ORIGIN + '/app/admin')
@@ -489,7 +500,8 @@ try {
   await a.page.getByText('Dein Raucherplatz ist auf der Karte').waitFor()
   await a.shot('spot-news')
   await b.page.goto(ORIGIN + '/app/a/spot-1')
-  await b.page.getByRole('button', { name: 'Check in' }).click()
+  await b.page.getByRole('slider', { name: 'Slide to check in' }).waitFor()
+  await b.slide('Slide to check in')
   await b.page.getByRole('heading', { name: 'Courtyard' }).waitFor()
   await a.nav('Bereiche')
   await a.shot('areas-spots')
@@ -537,7 +549,7 @@ try {
     await c.shot('none-' + (path || 'now'))
   }
   await c.page.goto(ORIGIN + '/app/')
-  await c.page.locator('.mine input').press('Enter')
+  await c.page.locator('.mine button').first().click()
   await c.page.getByRole('dialog').getByText('kein Raucherbereich').waitFor()
   await c.shot('none-checkin')
   await c.page.setViewportSize({ width: 390, height: 844 })

@@ -137,15 +137,17 @@ export function wrapped(db: Db, userId: string, base: Area[]): Wrapped {
 const NEWS = `FROM notices n LEFT JOIN users u ON u.id = n.from_id
    WHERE (n.user_id = ? OR n.user_id IS NULL) AND (n.expires_at IS NULL OR n.expires_at > ?)
    AND (n.from_id IS NULL OR (${REACHABLE}))`
+/** Small updates like 2.0.1 are only in the list of patch notes: no splash screen, nothing on the bell. */
+const LOUD = "n.version NOT GLOB '*.*.*'"
 const seenUntil = (me: Row) => Math.max(me.news_seen, me.created_at)
 export const unread = (db: Db, me: Row, now: number) =>
-  db.get(`SELECT count(*) n ${NEWS} AND n.created_at > ?`, me.id, now, me.id, me.id, seenUntil(me))!.n as number
+  db.get(`SELECT count(*) n ${NEWS} AND ${LOUD} AND n.created_at > ?`, me.id, now, me.id, me.id, seenUntil(me))!.n as number
 export const news = (db: Db, me: Row, now = Date.now()): Notice[] => db.all(
   `SELECT n.* ${NEWS} ORDER BY n.created_at DESC LIMIT 100`, me.id, now, me.id, me.id,
 ).map(n => ({ id: n.id, team: !n.user_id, title: n.title, body: n.body, url: n.url, createdAt: n.created_at,
   unread: n.created_at > seenUntil(me), version: n.version }))
 export const splash = (db: Db, me: Row): Splash => {
-  const n = db.get("SELECT id, version, title, body FROM notices WHERE version <> '' AND created_at > ? ORDER BY created_at DESC LIMIT 1", Math.max(me.splash_seen, me.created_at))
+  const n = db.get(`SELECT id, version, title, body FROM notices n WHERE version <> '' AND ${LOUD} AND created_at > ? ORDER BY created_at DESC LIMIT 1`, Math.max(me.splash_seen, me.created_at))
   return n ? { id: n.id, version: n.version, title: n.title, body: n.body } : me.splash_seen ? null : 'welcome'
 }
 

@@ -141,18 +141,18 @@ export function CheckinForm({ area, kind, onDone }: { area?: string; kind: 'here
   const [busy, setBusy] = useState(false)
   const slug = picked ?? stored, pick = (v: string) => { setPicked(v); setArea(v) }
   if (!areas.length) return <NoAreas />
-  return <form onSubmit={async e => {
-    e.preventDefault()
+  const send = async () => {
     setBusy(true)
     if (await run(() => api('POST', '/checkin', { area: slug, kind, minutes, visibility }))) onDone()
     setBusy(false)
-  }}>
+  }
+  return <form onSubmit={e => { e.preventDefault(); void send() }}>
     <div class="mapbox"><VenueMap close selected={slug} counts={state!.counts} onPick={pick} /></div>
     <AreaSelect value={slug} onChange={pick} />
     {kind === 'here' && <Choice legend={t('how_long')} value={minutes} onChange={setMinutes} options={DURATIONS.map(n => ({ value: n, label: t('minutes', { n }) }))} />}
     <Choice legend={t('seen_by')} value={visibility} onChange={setVisibility} hint={t(`vis_${visibility}_hint` as Key)}
       options={VISIBILITIES.map(v => ({ value: v, label: t(`vis_${v}` as Key) }))} />
-    <button class="primary" disabled={busy}>{t(kind === 'here' ? 'checkin' : 'going_soon')}</button>
+    {kind === 'here' ? <Slide label={t('slide_in')} icon="flame" onDone={send} /> : <button class="primary" disabled={busy}>{t('going_soon')}</button>}
   </form>
 }
 
