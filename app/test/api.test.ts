@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHash, createSign, generateKeyPairSync } from 'node:crypto'
 import { test } from 'node:test'
 import * as webpush from 'web-push'
-import { BLANK, designText, lighterFor, lighterShapes, parseDesign } from '../shared/lighter.ts'
+import { BLANK, designText, lighterFor, lighterShapes, parseDesign, widened } from '../shared/lighter.ts'
 import type { State } from '../shared/model.ts'
 import { createApp } from '../server/app.ts'
 import { createSession, newRecoveryCodes } from '../server/auth.ts'
@@ -306,8 +306,26 @@ test('own lighters: strictly checked, and seen by everyone who sees the person',
 
   assert.ok(parseDesign(designText(lighterFor('a'))))
   assert.equal(designText(parseDesign('blue.gold.heart.round')!), 'blue.gold.heart.round')
-  // 25 red pixels: two full rows and half of the third.
-  assert.match(lighterShapes(parseDesign(drawn)!, 1, false), /d="M20 126h60v6h-60zM20 132h60v6h-60zM20 138h30v6h-30z"/)
+  // 25 red pixels: two full rows of 11 and three in the third.
+  assert.match(lighterShapes(parseDesign(drawn)!, 1, false), /d="M20 129\.27h60\.1v5\.55h-60\.1zM20 134\.73h60\.1v5\.55h-60\.1zM20 140\.18h16\.46v5\.55h-16\.46z"/)
+  // A phone still running the old version sends 10 wide drawings. They are kept, not refused.
+  assert.equal((await a.do('PUT', '/me/lighter', { lighter: 'blue.gold.' + '0123456789'.repeat(12) })).status, 200)
+  assert.equal((await a.state()).me.lighter, 'blue.gold.' + '0123456789-'.repeat(12))
+})
+
+test('drawings from the 10 wide canvas get an empty column on the right, once', () => {
+  const old = '0123456789'.repeat(12), wide = '0123456789-'.repeat(12)
+  assert.equal(widened(`red.gold.${old}.round`), `red.gold.${wide}.round`)
+  for (const same of [`red.gold.${wide}`, 'red.gold.heart', '']) assert.equal(widened(same), same)
+  assert.equal(parseDesign(`red.gold.${old}`), null)
+  const dir = mkdtempSync(join(tmpdir(), 'kippr-')), file = join(dir, 'old.db')
+  for (let i = 0; i < 3; i++) {
+    const db = openDb(file)
+    if (!i) db.run("INSERT INTO users (id, handle, lighter, adult_confirmed, created_at) VALUES ('1', 'old', ?, 1, 0)", `red.gold.${old}`)
+    else assert.equal(parseDesign(db.get('SELECT lighter FROM users')!.lighter)!.art, wide)
+    db.close()
+  }
+  rmSync(dir, { recursive: true })
 })
 
 test('a database from before own lighters keeps its accounts', () => {
@@ -500,7 +518,7 @@ test('news: posts for everyone by moderators, own messages, unread count', async
   assert.deepEqual(await mine(c), [], 'not in the group')
   await a.do('POST', '/blocks', { userId: b.id })
   assert.deepEqual(await mine(a), [], 'blocked')
-  await a.do('PUT', '/me/lighter', { lighter: 'blue.gold.' + '1'.repeat(120) + '.round' })
+  await a.do('PUT', '/me/lighter', { lighter: 'blue.gold.' + '1'.repeat(BLANK.length) + '.round' })
   await boss.do('DELETE', `/admin/users/${a.id}/drawing`)
   assert.equal((await a.state()).me.lighter, 'blue.gold.plain.round')
   assert.deepEqual(await mine(a), ['Dein Bild wurde entfernt'])

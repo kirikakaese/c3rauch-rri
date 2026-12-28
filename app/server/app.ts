@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { randomUUID } from 'node:crypto'
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { designText, isDrawing, parseDesign } from '../shared/lighter.ts'
+import { designText, isDrawing, parseDesign, widened } from '../shared/lighter.ts'
 import { ALL_TAGS, ANSWERS, DURATIONS, MAP, MAX_TAGS, type Status, VISIBILITIES } from '../shared/model.ts'
 import { authRoutes, findSession, leaveGroup, requireFresh } from './auth.ts'
 import { Busy, token } from './crypto.ts'
@@ -117,7 +117,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return ok(c)
   })
   api.put('/me/lighter', async c => {
-    const lighter = text((await body(c)).lighter, 200)
+    const lighter = widened(text((await body(c)).lighter, 200))
     if (lighter && !parseDesign(lighter)) throw new Fail(400, 'bad_request')
     db.run('UPDATE users SET lighter = ? WHERE id = ?', lighter, c.get('user').id)
     return ok(c)
