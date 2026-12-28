@@ -8,7 +8,11 @@ export type Config = {
 }
 export type Env = { Variables: { user: Row; session: Row }; Bindings: { incoming?: { socket: { remoteAddress?: string } } } }
 export type Ctx = Context<Env>
-export type Deps = { db: Db; cfg: Config; limit: ReturnType<typeof limiter>; changed: () => void }
+export type Deps = {
+  db: Db; cfg: Config; limit: ReturnType<typeof limiter>; changed: () => void
+  /** Tells the guests of this person's coming meetups that they are off. Called before the account goes. */
+  leaving: (userId: string) => void
+}
 
 /** An expected failure; the client translates the code. */
 export class Fail extends Error {
@@ -48,5 +52,8 @@ export function clientIp(c: Ctx, cfg: Config) {
   // Caddy appends the real peer last, so earlier entries may be forged but the last one is not.
   const fwd = cfg.trustProxy ? c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined
   const ip = fwd || c.env?.incoming?.socket.remoteAddress || 'unknown'
-  return ip.includes(':') && !ip.includes('.') ? ip.split(':').slice(0, 4).join(':') : ip
+  if (!ip.includes(':') || ip.includes('.')) return ip
+  // One home or phone network is a /64. "::" stands for the zeros left out, which may be part of it.
+  const [head = '', tail] = ip.split('::'), h = head ? head.split(':') : [], t = tail ? tail.split(':') : []
+  return (tail === undefined ? h : [...h, ...Array(8 - h.length - t.length).fill('0'), ...t]).slice(0, 4).join(':')
 }

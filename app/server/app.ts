@@ -28,7 +28,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (role !== u.role) db.run('UPDATE users SET role = ? WHERE id = ?', role, u.id)
   }
   const stream = live(db, cfg)
-  const deps: Deps = { db, cfg, limit: limiter(), changed: stream.changed }
+  const deps: Deps = { db, cfg, limit: limiter(), changed: stream.changed, leaving: id => callOff(id, 'sender_id = ?', id) }
   const { limit, changed } = deps
   const app = new Hono<Env>().basePath('/app')
   const api = new Hono<Env>()
@@ -242,7 +242,9 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return ok(c)
   })
   api.delete('/groups/:id', c => {
-    db.run('DELETE FROM groups WHERE id = ?', group(c, true).id)
+    const g = group(c, true)
+    callOff(c.get('user').id, 'group_id = ?', g.id)
+    db.run('DELETE FROM groups WHERE id = ?', g.id)
     return ok(c)
   })
   api.put('/groups/:id/mute', async c => {
@@ -258,6 +260,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
   api.delete('/groups/:id/members/:user', c => {
     const target = c.req.param('user'), self = target === c.get('user').id, g = group(c, !self)
+    callOff(c.get('user').id, 'sender_id = ? AND group_id = ?', target, g.id)
     db.tx(() => leaveGroup(db, g.id, target))
     return ok(c)
   })
@@ -330,6 +333,11 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     const when = new Date(plan.starts_at).toLocaleString(en ? 'en-GB' : 'de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })
     return { title: title(en), body: [when, a && (en ? a.name_en : a.name_de)].filter(Boolean).join(', '), url: '/app/alert', tag: 'plan-' + plan.id }
   }
+  /** For meetups that end without their host cancelling: tells the host and everyone coming, except whoever caused it. No sender, so the message outlasts the host's account. */
+  const callOff = (actor: string, where: string, ...params: string[]) => {
+    for (const plan of db.all(`SELECT * FROM alerts WHERE planned AND starts_at > ? AND ${where}`, Date.now(), ...params))
+      notify(null, [plan.sender_id, ...coming(plan)].filter(id => id !== actor), meet(plan, en => en ? 'Meetup cancelled' : 'Treffen fällt aus'))
+  }
   api.post('/groups/:id/plan', async c => {
     const b = await body(c), g = group(c), u = c.get('user'), now = Date.now()
     const plan = { id: randomUUID(), sender_id: u.id, area: area(b.area).slug, starts_at: b.at as number }, open = oneOf(b.open, [true, false])
@@ -389,8 +397,10 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (id !== me && db.get('SELECT 1 FROM users WHERE id = ?', id)) db.tx(() => {
       db.run('INSERT INTO blocks VALUES (?,?) ON CONFLICT DO NOTHING', me, id)
       // They vanish from the owner's member list, so the owner could no longer remove them by hand.
-      for (const g of db.all('SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id WHERE g.owner_id = ? AND m.user_id = ?', me, id))
+      for (const g of db.all('SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id WHERE g.owner_id = ? AND m.user_id = ?', me, id)) {
+        callOff(me, 'sender_id = ? AND group_id = ?', id, g.id)
         leaveGroup(db, g.id, id)
+      }
       db.run('DELETE FROM pings WHERE (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?)) OR (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?))', me, id, id, me)
     })
     return ok(c)
@@ -552,7 +562,11 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (target?.role && c.get('user').role !== 'admin') throw new Fail(403, 'is_mod')
     db.tx(() => {
       db.run('UPDATE users SET suspended = ? WHERE id = ?', suspended ? 1 : 0, id)
-      if (suspended) for (const t of ['sessions', 'checkins']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, id)
+      if (!suspended) return
+      for (const t of ['sessions', 'checkins']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, id)
+      // Their meetups would stay hidden and come back with the account, so they end here, and the guests hear of it.
+      callOff(id, 'sender_id = ?', id)
+      db.run('DELETE FROM alerts WHERE sender_id = ? AND planned AND starts_at > ?', id, Date.now())
     })
     return ok(c)
   })

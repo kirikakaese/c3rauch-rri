@@ -12,6 +12,7 @@ import { createApp } from '../server/app.ts'
 import { createSession, newRecoveryCodes } from '../server/auth.ts'
 import { totp, totpStep } from '../server/crypto.ts'
 import { cleanup, openDb } from '../server/db.ts'
+import { clientIp } from '../server/http.ts'
 import { allowedEndpoint } from '../server/push.ts'
 
 const ORIGIN = 'http://localhost:5173'
@@ -400,8 +401,44 @@ test('meetups: announced, answered by the group, reminded once, cancelled', asyn
   assert.deepEqual(pushed.at(-1), [b.id])
   for (let i = 0; i < 3; i++) assert.equal((await plan(b, at)).status, 200)
   assert.equal((await plan(b, at)).status, 409)
+  await c.do('PUT', `/alerts/${(await c.state()).alerts[0]!.id}/answer`, { answer: 'coming' })
   await b.do('DELETE', `/groups/${g.id}/members/${b.id}`)
   assert.equal((await a.state()).alerts.length, 0, 'plans leave with the planner')
+  const off = async (u: typeof a) => (await u.do('GET', '/news')).body.filter((n: any) => n.title === 'Treffen fällt aus').length
+  assert.deepEqual([await off(c), await off(b), await off(a)], [1, 0, 0], 'whoever was coming hears of it, the one leaving does not')
+
+  // The same when the host is removed, suspended, deletes the account, or the group goes.
+  const boss = setup(['boss']), admin = boss.user('boss'), host = boss.user('host'), guest = boss.user('guest'), g2 = await boss.group(admin, host, guest)
+  const told = async () => (await guest.do('GET', '/news')).body.filter((n: any) => n.title === 'Treffen fällt aus').length
+  const again = async (by = host) => {
+    assert.equal((await by.do('POST', `/groups/${g2.id}/plan`, { area: A, at, open: false })).status, 200)
+    await guest.do('PUT', `/alerts/${(await guest.state()).alerts.find(x => x.planned)!.id}/answer`, { answer: 'coming' })
+  }
+  await again()
+  await admin.do('DELETE', `/groups/${g2.id}/members/${host.id}`)
+  assert.equal(await told(), 1, 'removed')
+  await boss.call(host.cookie, 'POST', '/invites/' + g2.token, {})
+  await again()
+  await admin.do('PUT', '/admin/users/' + host.id, { suspended: true })
+  assert.equal(await told(), 2, 'suspended')
+  await admin.do('PUT', '/admin/users/' + host.id, { suspended: false })
+  assert.equal((await guest.state()).alerts.length, 0, 'and it does not come back')
+  const back = { ...host, cookie: 'kippr=' + createSession(boss.db, host.id, 'test') }
+  assert.equal((await boss.call(back.cookie, 'POST', `/groups/${g2.id}/plan`, { area: A, at, open: false })).status, 200)
+  await guest.do('PUT', `/alerts/${(await guest.state()).alerts.find(x => x.planned)!.id}/answer`, { answer: 'coming' })
+  assert.equal((await boss.call(back.cookie, 'DELETE', '/account/me')).status, 200)
+  assert.equal(await told(), 3, 'account deleted')
+  await again(admin)
+  await admin.do('DELETE', '/groups/' + g2.id)
+  assert.equal(await told(), 4, 'group deleted')
+})
+
+test('rate limits count an IPv6 network once, however it is written', () => {
+  const ip = (x: string) => clientIp({ req: { header: () => x } } as any, { trustProxy: true } as any)
+  assert.equal(ip('2001:db8::1'), ip('2001:db8::ffff:2'))
+  assert.equal(ip('1.1.1.1, 2001:db8:1:2:3:4:5:6'), '2001:db8:1:2')
+  assert.notEqual(ip('2001:db8:0:1::1'), ip('2001:db8::1'))
+  assert.equal(ip('203.0.113.7'), '203.0.113.7')
 })
 
 test('splash: welcome once, then every update once, not for people who joined later', async () => {

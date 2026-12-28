@@ -56,7 +56,7 @@ const useTotp = (db: Db, cfg: Config, user: Row, code: string) => {
 const useRecovery = (db: Db, user: Row, code: string) =>
   db.run('DELETE FROM recovery_codes WHERE user_id = ? AND hash = ?', user.id, sha256(normalizeRecovery(code))) === 1
 
-export function authRoutes({ db, cfg, limit, changed }: Deps, requireUser: any) {
+export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUser: any) {
   const rpID = new URL(cfg.origin).hostname
   const app = new Hono<Env>()
 
@@ -299,6 +299,7 @@ export function authRoutes({ db, cfg, limit, changed }: Deps, requireUser: any) 
   app.delete('/account/me', c => {
     requireFresh(c)
     const id = c.get('user').id
+    leaving(id)
     db.tx(() => {
       for (const g of db.all('SELECT id FROM groups WHERE owner_id = ?', id)) leaveGroup(db, g.id, id)
       db.run('DELETE FROM users WHERE id = ?', id)
