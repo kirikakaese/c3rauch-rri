@@ -158,6 +158,17 @@ try {
   await a.page.getByRole('button', { name: 'Einchecken' }).waitFor()
   await b.page.getByRole('button', { name: 'Check in' }).waitFor({ timeout: 15_000 })
 
+  // Someone who is only counted: A is told that somebody is there, but not who.
+  await a.page.getByText('Niemand Sichtbares draußen').waitFor()
+  await b.tap('Check in')
+  await b.page.getByRole('dialog').getByLabel('Count only').check()
+  await b.page.getByRole('dialog').getByRole('button', { name: 'Check in' }).click()
+  await b.page.getByText('Nobody visible outside').waitFor() // B's own check-in is not "someone"
+  await a.page.getByText('Es ist jemand draußen').waitFor()
+  await a.shot('hidden')
+  await b.tap('Check out')
+  await a.page.getByText('Niemand Sichtbares draußen').waitFor()
+
   // Sign out, then back in with the passkey.
   await a.nav('Ich')
   await a.shot('me')

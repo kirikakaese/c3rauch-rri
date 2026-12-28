@@ -50,6 +50,8 @@ export function Now() {
   const inAreas = filters.filter(f => areaBySlug(f)), withTags = filters.filter(f => !areaBySlug(f))
   const people = everyone.filter(p => (!inAreas.length || inAreas.includes(p.area)) && withTags.every(x => p.tags.includes(x)))
   const open = everyone.find(p => p.id === openId)
+  // "1-2" in my own area may be just me.
+  const hidden = areas.some(a => s.counts[a.slug] && !(s.counts[a.slug] === '1-2' && s.checkin?.area === a.slug))
   const status = (p: Person) => p.kind === 'soon' ? t('soon') : t('minutes_left', { n: minutesLeft(p.expiresAt, now) })
   const options = [...areas.filter(a => filters.includes(a.slug) || everyone.some(p => p.area === a.slug)).map(a => ({ id: a.slug, label: areaName(a) })),
     ...ALL_TAGS.filter(x => filters.includes(x) || everyone.some(p => p.tags.includes(x))).map(x => ({ id: x, label: t(x as Key) }))]
@@ -67,7 +69,7 @@ export function Now() {
     </div>}
     {people.length ? <ul class="grid">{people.map(p => <li key={p.id}><button class={p.kind === 'here' ? 'tile lit' : 'tile'} onClick={() => setOpen(p.id)}>
       <Lighter of={p} lit={p.kind === 'here'} fuel={fuelOf(p, now)} /><b>{p.handle}</b><small>{placeOf(p.area)}</small><small>{status(p)}</small>
-    </button></li>)}</ul> : <p class="empty">{t(everyone.length ? 'filter_empty' : 'home_empty')}</p>}
+    </button></li>)}</ul> : <p class="empty">{t(everyone.length ? 'filter_empty' : hidden ? 'home_hidden' : 'home_empty')}</p>}
     {open && <ProfileDialog p={open} lit={open.kind === 'here'} fuel={fuelOf(open, now)} where={`${placeOf(open.area)}, ${status(open)}`} onClose={() => setOpen('')} action={
       <button class="primary wide" disabled={open.pinged} onClick={() => run(() => api('POST', '/ping', { userId: open.id }))}>{t(open.pinged ? 'coming_sent' : 'coming')}</button>} />}
     {pinger && <ProfileDialog p={pinger} onClose={() => setPinger(null)} />}
