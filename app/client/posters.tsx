@@ -10,9 +10,7 @@ import star from './40c3/Star.svg?raw'
 import { areas } from './app.ts'
 import { areaName, areaWhere, t } from './i18n.ts'
 import { Icon } from './icons.tsx'
-import { Field, Lighter, Link, Qr } from './ui.tsx'
-
-const Art = ({ svg, cls }: { svg: string; cls: string }) => <i class={cls} aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />
+import { Art, Field, Lighter, Link, Qr } from './ui.tsx'
 
 /** One code to sign up, one per area to check in. The area codes also work for people without an account. */
 export function QrSheets() {

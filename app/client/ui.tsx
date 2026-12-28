@@ -1,6 +1,11 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
+import corners from './40c3/Square3.svg?raw'
+import cross from './40c3/Square1.svg?raw'
+import logo from './40c3/40C3_Logo_A.svg?raw'
+import star from './40c3/Star.svg?raw'
+import swirl from './40c3/Icon_Swirl.svg?raw'
 import { LIGHTER_BOX, lighterDefs, lighterFor, lighterShapes, parseDesign } from '../shared/lighter.ts'
 import type { Profile, Role, Splash, Visibility } from '../shared/model.ts'
 import { DURATIONS, VISIBILITIES } from '../shared/model.ts'
@@ -18,6 +23,10 @@ export function Link(p: { to: string; class?: string; current?: boolean; label?:
 }
 
 const DEFS = lighterDefs()
+/** Drawings from the 40C3 style guide. They take the text colour. */
+export const Art = ({ svg, cls }: { svg: string; cls?: string }) => <i class={cls} aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />
+export const Logo = () => <Art svg={logo} cls="logo" />
+export const Hero = ({ of, fuel }: { of: Owner; fuel: number }) => <div class="hero"><Lighter of={of} fuel={fuel} lit /><div class="deco">{[cross, corners, swirl, star].map(s => <Art svg={s} />)}</div></div>
 /** Rendered once per page, every lighter refers to it. */
 export const Defs = () => <svg class="defs" aria-hidden="true"><defs dangerouslySetInnerHTML={{ __html: DEFS }} /></svg>
 export type Owner = { handle: string; lighter?: string | null }
@@ -56,7 +65,7 @@ export function SplashScreen({ splash, onClose }: { splash: NonNullable<Splash>;
   useEffect(() => { ref.current!.showModal() }, [])
   return <dialog ref={ref} class="splash" aria-labelledby={id} onClose={() => { onClose(); void run(() => api('PUT', '/splash/seen', { id: update?.id ?? '' })) }}>
     <div>
-      <Lighter of={me} fuel={1} lit />
+      <Hero of={me} fuel={1} />
       {update && <b class="version">v{update.version}</b>}
       <h1 id={id}>{update ? update.title : t('splash_title')}</h1>
       {update ? update.body && <p class="notes" tabIndex={0}>{update.body}</p>

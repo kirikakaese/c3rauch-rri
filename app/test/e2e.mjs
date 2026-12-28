@@ -301,6 +301,7 @@ try {
 
   // Report from B's group view reaches moderation. The handle is reserved, so rename C to become the admin.
   await b.nav('Groups')
+  await b.shot('groups')
   await b.page.getByRole('link', { name: 'Küfa-Crew' }).click()
   await b.page.locator('.shelf button', { hasText: 'kippe' }).click()
   await b.tap('Report')

@@ -1,5 +1,5 @@
 import { render } from 'preact'
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Splash } from '../shared/model.ts'
 import { begin, go, type Ui, UiContext, useLive, useRoute } from './app.ts'
 import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
@@ -10,7 +10,7 @@ import { QrSheets } from './posters.tsx'
 import { MapEditor } from './spots.tsx'
 import * as push from './push.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { Defs, Link, SplashScreen } from './ui.tsx'
+import { Defs, Link, Logo, SplashScreen } from './ui.tsx'
 import './style.css'
 
 type Toast = { text: string; retry?: () => void }
@@ -48,6 +48,9 @@ function App() {
   // Also when an update arrives while the app is open: installed apps are rarely reloaded.
   const due = live.state?.splash ?? null, dueId = due && (due === 'welcome' ? due : due.id)
   useEffect(() => { if (signedIn && !codes && /^\/(signin|signup)?$/.test(path)) setSplash(due) }, [signedIn, codes, path, dueId])
+  // Every section has its own colour, set in style.css.
+  const first = path.split('/')[1]!, section = !signedIn ? 'now' : first === 'a' ? 'areas' : first === 'i' ? 'groups' : /^(areas|alert|groups|stats|me|news|admin)$/.test(first) ? first : 'now'
+  useLayoutEffect(() => { document.documentElement.dataset.page = section }, [section])
   useEffect(() => { document.title = 'Kippr'; document.querySelector('main')?.focus({ preventScroll: true }) }, [path])
 
   const page = () => {
@@ -89,9 +92,9 @@ function App() {
       <Link to="/privacy">{t('privacy')}</Link><a href="/impressum.html">{t('legal')}</a><a href="/datenschutz.html">{t('legal_privacy')}</a>
       {!signedIn && <button class="plain" onClick={() => { setLang(lang === 'de' ? 'en' : 'de'); go(path, true); setToast(null); void begin() }}>{lang === 'de' ? 'English' : 'Deutsch'}</button>}
     </footer>
-    {signedIn && !codes && <nav aria-label="Kippr">{([['now', 'flame'], ['areas', 'map'], ['alert', 'alarm'], ['groups', 'users'], ['stats', 'chart'], ['me', 'user']] as [Key, IconName][]).map(([k, icon]) => {
+    {signedIn && !codes && <nav aria-label="Kippr"><Logo />{([['now', 'flame'], ['areas', 'map'], ['alert', 'alarm'], ['groups', 'users'], ['stats', 'chart'], ['me', 'user']] as [Key, IconName][]).map(([k, icon]) => {
       const to = k === 'now' ? '/' : '/' + k
-      return <Link to={to} current={k === 'now' ? /^\/(signin|signup)?$/.test(path) : path.startsWith(to)}><Icon name={icon} size={22} /><span>{t(k)}</span>{k === 'alert' && waiting > 0 && <b class="badge">{waiting}</b>}</Link>
+      return <Link key={k} class={'to-' + k} to={to} current={k === 'now' ? /^\/(signin|signup)?$/.test(path) : path.startsWith(to)}><Icon name={icon} size={22} /><span>{t(k)}</span>{k === 'alert' && waiting > 0 && <b class="badge">{waiting}</b>}</Link>
     })}</nav>}
     <div class="toasts" role="status" popover="manual" ref={toastBox}>{toast && <div class="toast"><span>{toast.text}</span>{toast.retry
       ? <button onClick={toast.retry}>{t('retry')}</button> : <button class="plain" onClick={() => setToast(null)}>{t('close')}</button>}</div>}</div>

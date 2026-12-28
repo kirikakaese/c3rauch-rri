@@ -1,3 +1,11 @@
+import phone from './40c3/Box_BTX.svg?raw'
+import eyes from './40c3/Box_Eyes.svg?raw'
+import friends from './40c3/Box_Friends.svg?raw'
+import trojan from './40c3/Box_Trojan.svg?raw'
+import post from './40c3/Chaospost.svg?raw'
+import skyline from './40c3/Pattern0.svg?raw'
+import scope from './40c3/Pattern_Oscilloscope.svg?raw'
+import star from './40c3/Star.svg?raw'
 import { useEffect, useState } from 'preact/hooks'
 import { isDrawing } from '../shared/lighter.ts'
 import type { Alert, Answer, Board, Notice, Person, Profile, Smokes, Wrapped } from '../shared/model.ts'
@@ -8,7 +16,7 @@ import { Icon } from './icons.tsx'
 import { num, VenueMap } from './map.tsx'
 import * as push from './push.ts'
 import { SuggestDialog } from './spots.tsx'
-import { AreaSelect, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Lighter, Link, NoAreas, placeOf, ProfileDialog, Qr, RoleTag, Row, Tags, useArea, useStored } from './ui.tsx'
+import { Art, AreaSelect, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Lighter, Link, NoAreas, placeOf, ProfileDialog, Qr, RoleTag, Row, Tags, useArea, useStored } from './ui.tsx'
 
 const useState$ = () => useLive().state!
 type Open = 'here' | 'soon' | null
@@ -84,8 +92,9 @@ export function Now() {
     </div>}
     {people.length ? <ul class="grid">{people.map(p => <li key={p.id}><button class={p.kind === 'here' ? 'tile lit' : 'tile'} onClick={() => setOpen(p.id)}>
       <Lighter of={p} lit={p.kind === 'here'} fuel={fuelOf(p, now)} /><b>{p.handle}</b><RoleTag of={p} /><small>{placeOf(p.area)}</small><small>{status(p)}</small>
-    </button></li>)}</ul> : <p class="empty">{t(everyone.length ? 'filter_empty' : hidden ? 'home_hidden' : 'home_empty')}</p>}
+    </button></li>)}</ul> : <p class="empty"><Art svg={eyes} cls="eyes" />{t(everyone.length ? 'filter_empty' : hidden ? 'home_hidden' : 'home_empty')}</p>}
     {(!s.checkin || s.checkin.expiresAt <= now) && <Nearby />}
+    <Art svg={skyline} cls="skyline" />
     {open && <ProfileDialog p={open} lit={open.kind === 'here'} fuel={fuelOf(open, now)} where={`${placeOf(open.area)}, ${status(open)}`} onClose={() => setOpen('')} action={
       <button class="primary wide" disabled={open.pinged} onClick={() => run(() => api('POST', '/ping', { userId: open.id }))}>{t(open.pinged ? 'coming_sent' : 'coming')}</button>} />}
     {pinger && <ProfileDialog p={pinger} onClose={() => setPinger(null)} />}
@@ -99,7 +108,7 @@ export function Areas() {
     <div class="venue"><VenueMap selected={open} counts={counts} onPick={setOpen} /></div>
     <h1>{t('areas_title')}</h1>
     {areas.length ? <p class="hint">{t('areas_note')}</p> : <NoAreas />}
-    <ul class="rows">{order.map(a => <li class="area">
+    <ul class="rows tiles">{order.map(a => <li class="area">
       <button class="row" onClick={() => setOpen(a.slug)}><i class={counts[a.slug] ? 'num on' : 'num'}>{num(a.slug)}</i>
         <span><b>{areaName(a)}</b><small>{areaWhere(a)}</small></span><em>{counts[a.slug] ? t('people_here', { n: counts[a.slug]! }) : t('nobody_here')}</em></button>
       <a class="round" href={a.c3nav_url} target="_blank" rel="noreferrer" aria-label={`${t('route')}: ${areaName(a)}`}><Icon name="route" /></a>
@@ -151,7 +160,7 @@ export function AlertPage() {
   const coming = sent?.answers.filter(x => x.answer === 'coming') ?? []
   const others = alerts.filter(a => !a.mine && !a.planned), plans = alerts.filter(a => a.planned)
   return <>
-    <h1>{t(sent ? 'alert_sent' : 'alert_title')}</h1>
+    <header class="head"><h1>{t(sent ? 'alert_sent' : 'alert_title')}</h1><Art svg={phone} /></header>
     {groups.length > 1 && <Choice chips legend={t('alert_group')} value={target} onChange={setGroup} options={groups.map(g => ({ value: g.id, label: g.name }))} />}
     {sent ? <section class="sent" aria-live="polite">
       <div class="come">{(coming.length ? coming.slice(0, 5) : [me]).map(x => <Lighter key={x.handle} of={x} lit />)}</div>
@@ -202,7 +211,8 @@ export function Groups() {
   const { groups, me } = useState$(), { run } = useUi()
   return <>
     <h1>{t('groups_title')}</h1>
-    {groups.length ? <ul class="rows">{groups.map(g => <Row icon="users" label={g.name} to={'/groups/' + g.id} value={[g.owner && t('owner'), g.muted && t('muted')].filter(Boolean).join(', ')} />)}</ul>
+    <Art svg={friends} cls="friends" />
+    {groups.length ? <ul class="rows cards">{groups.map(g => <Row icon="users" label={g.name} to={'/groups/' + g.id} value={[g.owner && t('owner'), g.muted && t('muted')].filter(Boolean).join(', ')} />)}</ul>
       : <div class="lonely"><Lighter of={me} fuel={1} /><p>{t('groups_empty')}</p></div>}
     <section class="card"><h2>{t('group_new')}</h2><NameForm button={t('group_create')} onSave={name => run(async () => go('/groups/' + (await api('POST', '/groups', { name })).id))} /></section>
     {groups.length > 0 && <PushHint />}
@@ -272,7 +282,7 @@ export function News() {
   }
   useEffect(() => { if (!items || s.unread) void run(load) }, [s.unread])
   return <>
-    <header class="top"><Link class="round" to="/" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('news')}</h1></header>
+    <header class="top"><Link class="round" to="/" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('news')}</h1><Art svg={post} cls="post" /></header>
     {s.me.role && <details class="card"><summary>{t('news_write')}</summary><form onSubmit={async e => {
       e.preventDefault()
       setBusy(true)
@@ -328,7 +338,7 @@ export function Stats() {
   const counting = <Row icon="gift" label={t('wrapped_on')} value={t('wrapped_hint')} on={w.on}
     onClick={() => (!w.on || confirm(t('wrapped_off_confirm'))) && void act('PUT', { on: !w.on }, '/me/wrapped')} />
   return <>
-    <h1>{t('stats')}</h1>
+    <header class="head"><h1>{t('stats')}</h1><Art svg={scope} /></header>
     <Choice legend={t('stats_show')} value={tab} onChange={setTab} options={[{ value: 'smokes', label: t('w_smoked') }, { value: 'meets', label: t('plans') }, { value: 'board', label: t('board') }]} />
     {tab === 'board' && <BoardTab />}
     {tab === 'meets' && <><section><h2>{t('plans')}</h2><dl class="sums">
@@ -405,8 +415,9 @@ export function MePage() {
   const quiet = me.quietUntil > now, here = checkin?.kind === 'here' && checkin.expiresAt > now, close = () => setDialog(null)
   const other = lang === 'de' ? 'en' : 'de'
   return <>
+    <section class="pass"><p class="strip"><span>Model Citizen</span><Art svg={star} /></p>
     <div class="who me"><Link to="/me/lighter" label={t('edit_lighter')}><Lighter of={me} lit={here} fuel={here ? fuelOf(checkin, now) : 1} /></Link><div><h1>{me.handle}</h1><RoleTag of={me} />{me.pronouns && <p>{me.pronouns}</p>}{me.dect && <p>DECT <span class="mono">{me.dect}</span></p>}</div></div>
-    {me.bio && <p class="bio">{me.bio}</p>}<Tags tags={me.tags} />
+    {me.bio && <p class="bio">{me.bio}</p>}<Tags tags={me.tags} /></section>
     <ul class="rows">
       <Row icon="pencil" label={t('edit_profile')} to="/me/edit" />
       <Row icon="palette" label={t('edit_lighter')} to="/me/lighter" />
@@ -446,7 +457,7 @@ export function Admin() {
   useEffect(() => { void run(load) }, [])
   const act = (method: string, path: string, json?: unknown) => run(async () => { await api(method, '/admin' + path, json); await load() })
   if (!d) return <p>{t('loading')}</p>
-  return <><h1>{t('admin')}</h1>
+  return <><header class="head"><h1>{t('admin')}</h1><Art svg={trojan} /></header>
     <ul class="rows"><Row icon="map" label={t('ed_title')} value={t('ed_row')} to="/admin/map" />
       <Row icon="qr" label={t('qr_codes')} value={t('qr_row')} to="/admin/qr" /></ul>
     {me.role === 'admin' && <Mods />}

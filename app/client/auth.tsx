@@ -4,7 +4,7 @@ import { api, ApiError, begin, go, passkey, signedOut, useLive, useUi } from './
 import { date, lang, t } from './i18n.ts'
 import * as push from './push.ts'
 import { Icon } from './icons.tsx'
-import { Choice, Dialog, Field, Lighter, Link, Qr } from './ui.tsx'
+import { Choice, Dialog, Field, Hero, Lighter, Link, Logo, Qr } from './ui.tsx'
 
 const register = async (options: any) => {
   try { return await startRegistration({ optionsJSON: options }) } catch { throw new ApiError('passkey_cancelled') }
@@ -33,8 +33,8 @@ const CodeInput = ({ value, onInput }: { value: string; onInput: (v: string) => 
 
 /** With `onUp` the form opens in place, so a scanned QR code or invite keeps its address. */
 export function Welcome({ onUp, onIn }: { onUp?: () => void; onIn?: () => void }) {
-  return <div class="welcome"><h1>{t('welcome')}</h1><p>{t('welcome_text')}</p><Lighter of={{ handle: 'kippe' }} fuel={.9} lit />
-    <div class="stack"><button class="primary" onClick={onUp ?? (() => go('/signup'))}>{t('sign_up')}</button><button onClick={onIn ?? (() => go('/signin'))}>{t('sign_in')}</button></div></div>
+  return <div class="welcome"><header><h1>{t('welcome')}</h1><Logo /></header><p>{t('welcome_text')}</p><Hero of={{ handle: 'kippe' }} fuel={.9} />
+    <div class="stack"><button class="primary" onClick={onUp ?? (() => go('/signup'))}>{t('sign_up')}</button><button onClick={onIn ?? (() => go('/signin'))}>{t('sign_in')}</button></div><p class="hint">{t('qr_foot')}</p></div>
 }
 
 export function SignUp({ onCodes }: { onCodes: (c: string[]) => void }) {

@@ -12,7 +12,8 @@ export const areaBySlug = (slug: string) => places.find(a => a.slug === slug)
 export class ApiError extends Error {}
 export async function api<T = any>(method: string, path: string, json?: unknown): Promise<T> {
   const r = await fetch('/app/api' + path, {
-    method, ...(json !== undefined && { body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } }),
+    method, keepalive: method !== 'GET', // a tap right before the app closes still counts
+    ...(json !== undefined && { body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } }),
   }).catch(() => { throw new ApiError('offline') })
   const data = await r.json().catch(() => ({ error: 'server' }))
   if (!r.ok) {

@@ -37,8 +37,8 @@ let changes = 0
 const LEVEL = 2, HALLS = [3, 4, 5, 38, 67, 68, 69, 70, 71, 129, 130, 132, 174, 175, 372], RESTAURANT = 888
 const LABELS = [38, 68, 70, 372, 3, 867, 868, 869, 881, 1320, 130, 129]
 const TINTS: Record<string, string> = {
-  'Lecture Hall': '#625c86', 'Self-organized Sessions': '#4a7a4c', Lounge: '#7a5580', Bar: '#6d5179', 'Catering / Food ': '#4a6a5e',
-  Helpdesk: '#8a5254', Vending: '#466684', Project: '#7d6a52', WC: '#5d5945',
+  'Lecture Hall': '#606980', 'Self-organized Sessions': '#47742e', Lounge: '#6f5d73', Bar: '#773850', 'Catering / Food ': '#0c685b',
+  Helpdesk: '#834549', Vending: '#095042', Project: '#655e52', WC: '#615119',
 }
 type Shape = { type: 'Polygon' | 'MultiPolygon'; coordinates: any }
 const get = async (path: string) => {
@@ -59,22 +59,22 @@ const outlines = JSON.parse(readFileSync(join(import.meta.dirname, 'outlines.jso
 const outdoor = (id: number) => spaces.find(s => s.id === id).outside || id === 865 // a roof without walls
 const small = spaces.filter(s => !HALLS.includes(s.id) && !outdoor(s.id))
 const paint = (fill: string, paths: string[], more = '') => `<path fill="${fill}"${more} d="${paths.join('')}"/>\n`
-const FLOOR = '#2e2e32', SOLID = '#4b4b51', WALL = ' stroke="#77777e" stroke-width=".6"'
+const FLOOR = '#12290f', SOLID = '#2c4326', WALL = ' stroke="#75b54b" stroke-width=".6"'
 const clip = ' clip-path="url(#b)"'
 const [open, closed] = [zones.filter(a => outdoor(a.space)), zones.filter(a => !outdoor(a.space))]
 const coloured = (list: { fill?: string | undefined; path: string }[], more = '') => [...new Set(list.map(x => x.fill))].map(f => f ? paint(f, list.filter(x => x.fill === f).map(x => x.path), more) : '').join('')
 const zone = (a: any) => ({ fill: tint(a.groups), path: shape(a.geometry) })
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560" width="800" height="560">
 <clipPath id="b"><path d="${d(outlines.buildings)}"/></clipPath>
-` + paint('#222225', [d(outlines.ground)], ' fill-rule="evenodd" stroke="#55555b" stroke-width=".8"')
-  + `<path fill="none" stroke="#55555b" stroke-width=".8" d="${outlines.fences.map(line).join('')}"/>\n`
+` + paint('#0a1f08', [d(outlines.ground)], ' fill-rule="evenodd" stroke="#3b5831" stroke-width=".8"')
+  + `<path fill="none" stroke="#3b5831" stroke-width=".8" d="${outlines.fences.map(line).join('')}"/>\n`
   + coloured(open.map(zone))
   + paint(SOLID, [d(outlines.buildings)], WALL)
   + paint(FLOOR, HALLS.map(id => rooms.get(id)!), clip) + coloured(closed.map(zone), clip)
   + paint(SOLID, [d(outlines.blocks)], WALL)
   + paint(FLOOR, small.map(s => rooms.get(s.id)!), clip)
-  + coloured(small.map(s => ({ fill: s.id === RESTAURANT ? '#86672f' : tint(s.groups), path: rooms.get(s.id)! })), clip)
-  + paint('#88888f', tables.map(o => shape(o.geometry)), ' fill-opacity=".45"') + paint('#8d8d94', columns.map(o => shape(o.geometry))) + '</svg>\n'
+  + coloured(small.map(s => ({ fill: s.id === RESTAURANT ? '#86531c' : tint(s.groups), path: rooms.get(s.id)! })), clip)
+  + paint('#7eae83', tables.map(o => shape(o.geometry)), ' fill-opacity=".45"') + paint('#7eae83', columns.map(o => shape(o.geometry))) + '</svg>\n'
 const halls = {
   source: `c3nav, read ${new Date().toISOString().slice(0, 10)}`,
   labels: LABELS.map(id => {

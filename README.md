@@ -4,7 +4,7 @@
 - `app/`: Kippr, the smoking app (Node 24, Hono, SQLite, Preact)
 - `deploy/`: Caddy, systemd, backup, printable QR codes
 - `areas.json`: the designated smoking areas of 40C3, from c3nav
-- `app/client/40c3/`: logo, icons and fonts for the printed posters, from the [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/) (design CC0, font licences next to the fonts)
+- `app/client/40c3/`: logo, icons and fonts for the app and the printed posters, from the [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/) (design CC0, font licences next to the fonts)
 - `halls.json`: the labels on the app's map, from c3nav. The drawing itself is `app/client/map.svg`; `npm run areas -- --write` refreshes both
 - `PROMPT.md`: the specification
 
