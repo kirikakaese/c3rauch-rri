@@ -93,7 +93,7 @@ The seven areas in `areas.json` were read from the live map on 27 December 2026 
 
 Write `npm run areas` to refresh `areas.json` from that group. Show the difference before writing, and never write an empty list. Run it before each deployment.
 
-Each area shows its position in words, a link to `c3nav_url` for routing, and its place on the app's own map. That map is `client/map.svg` with the labels from `halls.json`, both written by the same script: c3nav's rooms, coloured areas, tables and columns for the ground floor, over building outlines traced by hand in `scripts/outlines.json` (c3nav does not publish those). The app serves it itself, so opening it sends nothing to c3nav. Tapping the map is only a shortcut: the area list must work fully without it.
+Each area shows its position in words, a link to `c3nav_url` for routing, and its place on the app's own map. That map is `client/map.svg` with the labels from `halls.json`, both written by the same script: c3nav's rooms, coloured areas, tables and columns for the ground floor, over building outlines traced by hand in `scripts/outlines.json` (c3nav does not publish those). The app serves it itself, so opening it sends nothing to c3nav. It zooms with two fingers, the mouse wheel and buttons; one finger scrolls the page until the map is zoomed. Tapping the map is only a shortcut: the area list must work fully without it.
 
 ## Stack
 

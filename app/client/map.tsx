@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import halls from '../../halls.json' with { type: 'json' }
 import venue from './map.svg'
 import { MAP, type Place, type State } from '../shared/model.ts'
@@ -20,16 +20,67 @@ const Pin = ({ a, z, r = 9, cls = '', onClick }: { a: Place; z: number; r?: numb
 
 // The part with the official areas. The rest of the venue only shows once a spot is there.
 const CORE = { x: 94, y: 114, w: 434, h: 332 }
-/** The venue with its smoking areas. Tapping is a shortcut: every use has a list or select next to it. */
+/** The venue with its smoking areas. Tapping is a shortcut: every use has a list or select next to it.
+ *  Pinch, mouse wheel and buttons zoom. One finger scrolls the page until the map has been zoomed, then it moves the map. */
 export function VenueMap({ selected, counts, onPick, close = false, places = areas }: { selected?: string; counts: State['counts']; onPick: (slug: string) => void; close?: boolean; places?: Place[] }) {
   const s = places.find(a => a.slug === selected)
-  const box = places.every(a => a.x > CORE.x && a.x < CORE.x + CORE.w && MAP.top - a.y > CORE.y && MAP.top - a.y < CORE.y + CORE.h) ? CORE : MAP
-  const w = close ? 120 : box.w, h = close ? 72 : box.h, z = close ? .42 : box === CORE ? 1.3 : 1.5
-  const [x, y] = close && s ? [s.x - w / 2, MAP.top - s.y - h / 2] : [box.x, box.y]
-  return <svg class="map" viewBox={`${x} ${y} ${w} ${h}`} preserveAspectRatio={`xMidYMid ${close ? 'slice' : 'meet'}`} role="img" aria-label={t('map_label')}>
-    <Venue z={z} />
-    {places.map(a => <Pin key={a.slug} a={a} z={z} r={a.slug === selected ? 12 : 9} cls={a.slug === selected ? 'sel' : counts[a.slug] || num(a.slug) === '?' ? 'on' : ''} onClick={() => onPick(a.slug)} />)}
-  </svg>
+  const core = places.every(a => a.x > CORE.x && a.x < CORE.x + CORE.w && MAP.top - a.y > CORE.y && MAP.top - a.y < CORE.y + CORE.h) ? CORE : MAP
+  const box = close ? { x: s ? s.x - 60 : core.x, y: s ? MAP.top - s.y - 36 : core.y, w: 120, h: 72 } : core
+  const [view, setView] = useState<{ x: number; y: number; w: number } | null>(null) // x and y are the middle
+  const { x, y, w } = view ?? { x: box.x + box.w / 2, y: box.y + box.h / 2, w: box.w }
+  const h = w * box.h / box.w, z = Math.min(1.5, (close ? .42 : 1.3) * w / (close ? 120 : CORE.w))
+  const svg = useRef<SVGSVGElement>(null), fingers = useRef(new Map<number, Point>()), moved = useRef(false)
+  useEffect(() => { if (close) setView(null) }, [selected])
+
+  const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
+  /** Keeps the view inside the venue, in the middle where it is larger. */
+  const within = (n: number, min: number, size: number, seen: number) => seen >= size ? min + size / 2 : clamp(n, min + seen / 2, min + size - seen / 2)
+  /** Shows `scale` times as much of the venue and moves what was at `from` on the screen to `to`. */
+  const change = (scale: number, from?: Point, to = from) => {
+    const r = svg.current!.getBoundingClientRect(), mx = r.x + r.width / 2, my = r.y + r.height / 2
+    const next = clamp(w * scale, 40, MAP.w), u = 1 / svg.current!.getScreenCTM()!.a, v = u * next / w
+    setView({
+      w: next,
+      x: within(x + ((from?.x ?? mx) - mx) * u - ((to?.x ?? mx) - mx) * v, MAP.x, MAP.w, next),
+      y: within(y + ((from?.y ?? my) - my) * u - ((to?.y ?? my) - my) * v, MAP.y, MAP.h, next * box.h / box.w),
+    })
+  }
+  const grip = () => {
+    const [a, b = a] = [...fingers.current.values()] as [Point, Point?]
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, spread: Math.hypot(a.x - b.x, a.y - b.y) }
+  }
+  const down = (e: PointerEvent) => {
+    if (e.isPrimary) { fingers.current.clear(); moved.current = false }
+    if (fingers.current.size < 2) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (fingers.current.size === 2) moved.current = true
+  }
+  const up = (e: PointerEvent) => fingers.current.delete(e.pointerId)
+  const move = (e: PointerEvent) => {
+    const last = fingers.current.get(e.pointerId)
+    if (!last) return
+    if (!e.buttons) return void up(e)
+    if (fingers.current.size === 1 && !view && e.pointerType === 'touch') return
+    if (!moved.current && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6) return // still a tap
+    if (!moved.current) { moved.current = true; svg.current!.setPointerCapture(e.pointerId) }
+    const from = grip()
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const to = grip()
+    change(from.spread && to.spread ? from.spread / to.spread : 1, from, to)
+  }
+  const pinch = (e: TouchEvent) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault() } // or the page scrolls along
+  return <>
+    <svg ref={svg} class={`map${view ? ' free' : ''}`} viewBox={`${x - w / 2} ${y - h / 2} ${w} ${h}`} preserveAspectRatio={`xMidYMid ${close ? 'slice' : 'meet'}`} role="img" aria-label={t('map_label')}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onTouchStart={pinch} onTouchMove={pinch}
+      onWheel={e => { e.preventDefault(); change(Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -100, 100) * (e.ctrlKey ? .01 : .003)), { x: e.clientX, y: e.clientY }) }}>
+      <Venue z={z} />
+      {places.map(a => <Pin key={a.slug} a={a} z={z} r={a.slug === selected ? 12 : 9} cls={a.slug === selected ? 'sel' : counts[a.slug] || num(a.slug) === '?' ? 'on' : ''} onClick={() => { if (!moved.current) onPick(a.slug) }} />)}
+    </svg>
+    {(!close || view) && <div class="zoom">
+      {view && <button type="button" class="round" aria-label={t('zoom_reset')} onClick={() => setView(null)}><Icon name="undo" size={20} /></button>}
+      <button type="button" class="round" aria-label={t('zoom_less')} disabled={w >= MAP.w} onClick={() => change(1.6)}><Icon name="minus" size={20} /></button>
+      <button type="button" class="round" aria-label={t('zoom_in')} disabled={w <= 40} onClick={() => change(1 / 1.6)}><Icon name="plus" size={20} /></button>
+    </div>}
+  </>
 }
 
 export type Point = { x: number; y: number }
