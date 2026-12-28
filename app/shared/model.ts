@@ -12,7 +12,7 @@ export const MAX_TAGS = 8
 
 export const VISIBILITIES = ['all', 'groups', 'count'] as const
 export type Visibility = (typeof VISIBILITIES)[number]
-export const DURATIONS = [10, 20, 40] as const
+export const DURATIONS = [5, 10, 20] as const
 export const ANSWERS = ['coming', 'later', 'no'] as const
 export type Answer = (typeof ANSWERS)[number]
 

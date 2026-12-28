@@ -11,5 +11,9 @@
     "- The Now tab is called Home.",
     "- Count your cigarettes after a break and Kippr has a few warm words for you. GiG!",
     "- Every update now posts its own patch notes here."
+  ] },
+  { "version": "2.0.1", "title": "Shorter breaks", "body": [
+    "- Check in for 5, 10 or 20 minutes. 10 is preselected.",
+    "- Need longer? Every tap on +10 min adds 10 minutes."
   ] }
 ]

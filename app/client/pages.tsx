@@ -38,7 +38,7 @@ function MyStatus() {
         : <button onClick={() => run(() => api('DELETE', '/checkin'))}>{t('cancel_soon')}</button>}</div>
     </div>
     {here ? <Slide key="out" label={t('slide_out')} icon="leave" onDone={() => run(() => api('DELETE', '/checkin'))} />
-      : <Slide key="in" label={t('slide_in')} icon="flame" onDone={() => !active ? setOpen('here') : run(() => api('POST', '/checkin', { area: active.area, kind: 'here', minutes: 20, visibility: active.visibility }))} />}
+      : <Slide key="in" label={t('slide_in')} icon="flame" onDone={() => !active ? setOpen('here') : run(() => api('POST', '/checkin', { area: active.area, kind: 'here', minutes: 10, visibility: active.visibility }))} />}
     <CheckinDialog kind={open} onClose={() => setOpen(null)} />
   </section>
 }

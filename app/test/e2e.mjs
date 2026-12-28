@@ -198,7 +198,7 @@ try {
   await b.page.getByText('Standing here?').waitFor()
   await b.shot('qr')
   await b.tap('Check in')
-  await b.page.getByRole('button', { name: '+20 min' }).waitFor()
+  await b.page.getByRole('button', { name: '+10 min' }).waitFor()
   await b.page.locator('.tile', { hasText: 'kippe' }).click()
   await b.shot('person')
   await b.tap('Coming!')
@@ -271,16 +271,16 @@ try {
   await b.page.evaluate(() => { window.stale = true })
   await b.page.locator('.update-bar').getByRole('button', { name: 'Reload' }).click()
   await b.page.waitForFunction(() => !window.stale)
-  await b.page.getByRole('button', { name: '+20 min' }).waitFor()
+  await b.page.getByRole('button', { name: '+10 min' }).waitFor()
   assert.equal(await b.page.locator('.update-bar').innerText(), '')
 
   // Offline: a tap is not lost.
   await b.ctx.setOffline(true)
-  await b.tap('+20 min')
+  await b.tap('+10 min')
   await b.page.getByText('Not sent, no connection.').waitFor()
   await b.ctx.setOffline(false)
   await b.tap('Send again')
-  await b.page.getByText(/(39|40) min left/).first().waitFor()
+  await b.page.getByText(/(19|20) min left/).first().waitFor()
 
   const db = new DatabaseSync(join(data, 'kippr.db'))
   db.exec('PRAGMA busy_timeout=5000')

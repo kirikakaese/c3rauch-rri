@@ -35,8 +35,8 @@ export function Lighter({ of, fuel = .75, lit = false }: { of: Owner; fuel?: num
   return <svg class={lit ? 'lighter lit' : 'lighter'} viewBox={LIGHTER_BOX} aria-hidden="true" dangerouslySetInnerHTML={{ __html: lighterShapes(designOf(of), fuel, lit) }} />
 }
 export const RoleTag = ({ of }: { of: { role?: Role } }) => of.role ? <i class={`role ${of.role}`}>{of.role === 'admin' ? 'Admin' : 'Mod'}</i> : null
-/** Fuel shows the time left; 40 minutes is a full tank. */
-export const fuelOf = (c: { kind: string; expiresAt: number }, now: number) => (c.kind === 'soon' ? 1 : (c.expiresAt - now) / (40 * 60_000))
+/** Fuel shows the time left; 20 minutes is a full tank. */
+export const fuelOf = (c: { kind: string; expiresAt: number }, now: number) => (c.kind === 'soon' ? 1 : (c.expiresAt - now) / (20 * 60_000))
 
 export function Qr({ text, label }: { text: string; label: string }) {
   const q = qrcode(0, 'M')
@@ -136,7 +136,7 @@ export function CheckinForm({ area, kind, onDone }: { area?: string; kind: 'here
   const { state } = useLive(), { run } = useUi()
   const [stored, setArea] = useArea()
   const [picked, setPicked] = useState(area)
-  const [minutes, setMinutes] = useState<number>(20)
+  const [minutes, setMinutes] = useState<number>(10)
   const [visibility, setVisibility] = useState<Visibility>(state!.checkin?.visibility ?? state!.me.lastVisibility)
   const [busy, setBusy] = useState(false)
   const slug = picked ?? stored, pick = (v: string) => { setPicked(v); setArea(v) }

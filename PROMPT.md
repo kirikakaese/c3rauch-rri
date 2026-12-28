@@ -7,7 +7,7 @@ The parody institute website already exists in `site/`. Kippr is served from the
 ## Principles
 
 1. **Check in, never track.** Location is only the area a person picked. Never call the browser Geolocation API, never store coordinates of people, never infer movement.
-2. **Data expires.** A check-in lasts 20 minutes by default and is hard-deleted when it ends. There is no history, not for users and not for admins.
+2. **Data expires.** A check-in lasts 10 minutes by default and is hard-deleted when it ends. There is no history, not for users and not for admins.
 3. **Consent on both sides.** You are visible only while checked in, and only if you chose to be. Blocking is instant and mutual.
 4. **Works in a bad network.** Thousands of people share the wifi. Small bundle, clear offline state, no lost taps.
 5. **Funny copy, serious security.** The audience will test this app. Assume hostile input everywhere.
@@ -46,7 +46,7 @@ Fixed list, stored as keys and translated in the UI. At most 8 per profile.
 - List and map of designated smoking areas from `areas.json`, each with live headcount.
 - Check in by tapping an area or scanning a QR code at the area (`/app/a/<area-slug>`). The QR opens the check-in screen; it never checks in without a tap.
 - One active check-in per person. Checking in elsewhere moves you.
-- Choose 10, 20 or 40 minutes, extend with one tap, check out with one tap.
+- Choose 5, 10 (preselected) or 20 minutes, extend with one tap, check out with one tap.
 - Visibility per check-in: everyone, my groups only, or count me only. Remember the last choice. The first default is "everyone"; the choice is always shown before checking in.
 - Headcounts include "count me only" people, but show "1 to 2" for any count below 3 so that a lone person is not exposed. Do not reveal hidden people through any API response, event or timing difference.
 
@@ -76,7 +76,7 @@ The home screen: a grid of people who are checked in and visible to you, with ha
 - Two roles. **Admin** (named in the server's `KIPPR_ADMINS`) can do everything and alone appoints or removes moderators in the app. **Mod** handles reports, the map, posts and QR posters, but cannot suspend other moderators or the admin. Both carry a tag next to their name that everyone sees.
 - A post with a version number is an update: marked in the feed and the push, and shown to everyone once as a full-screen splash. New accounts see a welcome splash once.
 - When the server has a newer version than the open app, a bar says so with a button to reload. Installed, the app also has a reload button on Now, because there is no browser button.
-- Home checks in and out with a slider. Patch notes live in `app/changelog.json` (English, oldest first): on start the server posts new entries to the news feed once each, which also shows them as the splash screen. Every announceable change adds an entry.
+- Home checks in and out with a slider. Patch notes live in `app/changelog.json` (English, oldest first): on start the server posts new entries to the news feed once each, which also shows them as the splash screen. Every announceable change adds an entry. Really small changes raise the third number (2.0.1), everything else the second (2.1), and 2.9 is followed by 2.10, not 3.0.
 - Everyone can invite people: a QR button on Now and a row on Me show the sign-up address as a code, with share and copy. It never expires and does not say who shared it.
 - Moderators can print or save as PDF A4 posters with QR codes, one to sign up and one per area to check in, in the 40C3 design. They say that this is not a CCC service.
 - Moderators can take every area off the map at once and bring official ones back. The app works with no areas at all.

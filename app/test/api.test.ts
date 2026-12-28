@@ -208,7 +208,7 @@ test('"Coming!" once per check-in, and it survives arriving', async () => {
   await b.do('POST', '/ping', { userId: a.id })
   await b.do('POST', '/ping', { userId: a.id })
   assert.deepEqual(pushed, [[a.id]])
-  await a.do('POST', '/checkin', { area: A, kind: 'here', minutes: 10, visibility: 'all' })
+  await a.do('POST', '/checkin', { area: A, kind: 'here', minutes: 5, visibility: 'all' })
   assert.deepEqual((await a.state()).pings.map(p => p.handle), ['b1'])
   assert.equal((await b.state()).people[0]!.pinged, true)
 })

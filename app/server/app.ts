@@ -206,7 +206,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.post('/checkin/extend', c => {
     const now = Date.now()
     if (!db.run("UPDATE checkins SET expires_at = min(expires_at + ?, ?) WHERE user_id = ? AND kind = 'here' AND expires_at > ?",
-      20 * MIN, now + 60 * MIN, c.get('user').id, now)) throw new Fail(404, 'gone')
+      10 * MIN, now + 60 * MIN, c.get('user').id, now)) throw new Fail(404, 'gone')
     return ok(c)
   })
   api.delete('/checkin', c => {
