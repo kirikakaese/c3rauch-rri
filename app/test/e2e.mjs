@@ -29,6 +29,13 @@ async function phone(lang) {
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true } })
   const tap = name => page.getByRole('button', { name, exact: true }).click()
   const nav = name => page.getByRole('navigation').getByRole('link', { name: new RegExp('^' + name) }).click()
+  const slide = async name => {
+    const box = await page.getByRole('slider', { name }).boundingBox(), y = box.y + box.height / 2
+    await page.mouse.move(box.x + 20, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width - 10, y, { steps: 12 })
+    await page.mouse.up()
+  }
   const shot = async name => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     assert.ok(overflow <= 0, `${name} scrolls sideways by ${overflow}px`)
@@ -50,7 +57,7 @@ async function phone(lang) {
     await splash.waitFor({ state: 'detached' })
     await page.getByRole('navigation').waitFor()
   }
-  return { ctx, page, tap, nav, shot, signUp, welcome }
+  return { ctx, page, tap, slide, nav, shot, signUp, welcome }
 }
 
 try {
@@ -130,7 +137,7 @@ try {
   await a.nav('Alarm')
   await a.shot('alert')
   await a.page.getByRole('button', { name: /^Ich geh eine rauchen/ }).click()
-  await b.nav('Now')
+  await b.nav('Home')
   await b.welcome('ash_ley')
   await b.page.getByText('kippe is going for a smoke').waitFor()
   await b.shot('alert-received')
@@ -170,12 +177,22 @@ try {
   await a.page.setViewportSize({ width: 390, height: 844 })
   await a.shot('stats')
 
-  await a.nav('Jetzt')
-  await a.tap('Einchecken')
+  await a.nav('Home')
+  // A tap on the far end is not a slide, and one let go halfway goes back.
+  const inBar = a.page.getByRole('slider', { name: 'Schieben zum Einchecken' }), rail = await inBar.boundingBox()
+  await a.page.mouse.click(rail.x + rail.width - 10, rail.y + 20)
+  await a.page.mouse.move(rail.x + 20, rail.y + 20)
+  await a.page.mouse.down()
+  await a.page.mouse.move(rail.x + rail.width / 2, rail.y + 20, { steps: 8 })
+  await a.shot('slide-half')
+  await a.page.mouse.up()
+  assert.equal(await inBar.inputValue(), '0')
+  assert.equal(await a.page.getByRole('dialog').count(), 0)
+  await a.slide('Schieben zum Einchecken')
   assert.ok(await a.page.getByRole('dialog').getByLabel('Alle', { exact: true }).isChecked(), 'new accounts start visible to everyone')
   await a.shot('checkin')
   await a.page.getByRole('dialog').getByRole('button', { name: 'Einchecken' }).click()
-  await a.page.getByRole('button', { name: 'Auschecken' }).waitFor()
+  await a.page.getByRole('slider', { name: 'Schieben zum Auschecken' }).waitFor()
   // B arrives by QR code.
   await b.page.goto(ORIGIN + '/app/a/smoking-8')
   await b.page.getByText('Standing here?').waitFor()
@@ -269,10 +286,10 @@ try {
   db.exec('PRAGMA busy_timeout=5000')
   db.prepare('UPDATE checkins SET expires_at = ?').run(Date.now())
   db.close()
-  await a.nav('Jetzt')
+  await a.nav('Home')
   await a.page.locator('.tile').waitFor({ state: 'detached', timeout: 15_000 })
-  await a.page.getByRole('button', { name: 'Einchecken' }).waitFor()
-  await b.page.getByRole('button', { name: 'Check in' }).waitFor({ timeout: 15_000 })
+  await a.page.getByRole('slider', { name: 'Schieben zum Einchecken' }).waitFor()
+  await b.page.getByRole('slider', { name: 'Slide to check in' }).waitFor({ timeout: 15_000 })
   // Time ran out, so both are asked how many it were. Nobody has to answer.
   await a.tap('Nicht zählen')
   await b.tap('Do not count')
@@ -286,27 +303,29 @@ try {
   await a.page.getByText('Dein Stammplatz: Bereich').waitFor()
   await a.shot('wrapped')
   if (process.env.SHOTS) await a.page.screenshot({ path: join(process.env.SHOTS, 'wrapped-full.png'), fullPage: true })
-  await a.nav('Jetzt')
+  await a.nav('Home')
 
   // Someone who is only counted: A is told that somebody is there, but not who.
   await a.page.getByText('Niemand Sichtbares draußen').waitFor()
-  await b.tap('Check in')
+  await b.slide('Slide to check in')
   await b.page.getByRole('dialog').getByLabel('Count only').check()
   await b.page.getByRole('dialog').getByRole('button', { name: 'Check in' }).click()
   await b.page.getByText('Nobody visible outside').waitFor() // B's own check-in is not "someone"
   await a.page.getByText('Es ist jemand draußen').waitFor()
   await a.shot('hidden')
-  await b.tap('Check out')
+  await b.shot('slide-out')
+  await b.slide('Slide to check out')
   // The break is over: how many? Answering counts, and it asks once.
   await b.page.getByText('How many did you smoke?').waitFor()
   await b.shot('after-ask')
   await b.page.getByRole('dialog').getByRole('button', { name: '2', exact: true }).click()
   await b.page.getByRole('dialog').getByText('smoked today').waitFor()
   assert.equal(await b.page.locator('dialog .count b').innerText(), '2')
+  await b.page.getByText('GiG - Geraucht is Geil').waitFor()
   await b.shot('after-done')
   await b.page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
   await b.page.reload()
-  await b.page.getByRole('button', { name: 'Check in', exact: true }).waitFor()
+  await b.page.getByRole('slider', { name: 'Slide to check in' }).waitFor()
   assert.equal(await b.page.getByRole('dialog').count(), 0)
   await a.page.getByText('Niemand Sichtbares draußen').waitFor()
 
@@ -390,7 +409,7 @@ try {
   await c.shot('news-write')
   await c.tap('Veröffentlichen')
   await c.page.locator('.news').getByText('Neu: Treffen').waitFor()
-  await a.nav('Jetzt')
+  await a.nav('Home')
   await a.page.getByRole('dialog', { name: /^Neu: Treffen/ }).waitFor()
   await a.shot('splash-update')
   await a.page.setViewportSize({ width: 1280, height: 800 })
@@ -413,7 +432,7 @@ try {
   await a.page.getByRole('dialog').getByLabel('Alle', { exact: true }).check()
   await a.shot('plan-form')
   await a.tap('Gruppe einladen')
-  await c.nav('Jetzt')
+  await c.nav('Home')
   await c.tap('Alles klar') // the update, on its author's phone too
   await c.page.getByText('Treffen in deiner Nähe').waitFor()
   await c.shot('nearby')
@@ -428,7 +447,7 @@ try {
   const started = new DatabaseSync(join(data, 'kippr.db'))
   started.exec("PRAGMA busy_timeout=5000; INSERT INTO tally SELECT id, 'meet:join', 4 FROM users WHERE handle = 'boss'; INSERT INTO tally SELECT id, 'meet:host', 2 FROM users WHERE handle = 'kippe'; INSERT INTO tally SELECT id, 'meet:most', 5 FROM users WHERE handle = 'kippe'")
   started.close()
-  await a.nav('Jetzt')
+  await a.nav('Home')
   await a.nav('Statistik')
   await a.page.getByLabel('Treffen', { exact: true }).check()
   await a.page.getByText('Größte Runde').waitFor()
@@ -453,7 +472,7 @@ try {
   await a.shot('spot-new')
   await a.tap('Zur Prüfung schicken')
   await a.page.getByText('Danke! Die Antwort').waitFor()
-  await c.nav('Jetzt')
+  await c.nav('Home')
   await c.page.getByRole('link', { name: /^Neuigkeiten, \d+ neu/ }).click()
   await c.shot('spot-news-mod')
   await c.page.getByRole('link', { name: 'Neuer Raucherplatz zum Prüfen' }).click()
@@ -465,7 +484,7 @@ try {
   await c.shot('spot-review')
   await c.tap('Freigeben')
   await c.page.getByText('Freigegeben. Der Platz').waitFor()
-  await a.nav('Jetzt')
+  await a.nav('Home')
   await a.page.getByRole('link', { name: /^Neuigkeiten, \d+ neu/ }).click()
   await a.page.getByText('Dein Raucherplatz ist auf der Karte').waitFor()
   await a.shot('spot-news')
@@ -518,7 +537,7 @@ try {
     await c.shot('none-' + (path || 'now'))
   }
   await c.page.goto(ORIGIN + '/app/')
-  await c.page.locator('.mine button').first().click()
+  await c.page.locator('.mine input').press('Enter')
   await c.page.getByRole('dialog').getByText('kein Raucherbereich').waitFor()
   await c.shot('none-checkin')
   await c.page.setViewportSize({ width: 390, height: 844 })

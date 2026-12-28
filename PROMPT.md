@@ -76,13 +76,14 @@ The home screen: a grid of people who are checked in and visible to you, with ha
 - Two roles. **Admin** (named in the server's `KIPPR_ADMINS`) can do everything and alone appoints or removes moderators in the app. **Mod** handles reports, the map, posts and QR posters, but cannot suspend other moderators or the admin. Both carry a tag next to their name that everyone sees.
 - A post with a version number is an update: marked in the feed and the push, and shown to everyone once as a full-screen splash. New accounts see a welcome splash once.
 - When the server has a newer version than the open app, a bar says so with a button to reload. Installed, the app also has a reload button on Now, because there is no browser button.
+- Home checks in and out with a slider. Patch notes live in `app/changelog.json` (English, oldest first): on start the server posts new entries to the news feed once each, which also shows them as the splash screen. Every announceable change adds an entry.
 - Everyone can invite people: a QR button on Now and a row on Me show the sign-up address as a code, with share and copy. It never expires and does not say who shared it.
 - Moderators can print or save as PDF A4 posters with QR codes, one to sign up and one per area to check in, in the 40C3 design. They say that this is not a CCC service.
 - Moderators can take every area off the map at once and bring official ones back. The app works with no areas at all.
 
 ### Pages
 
-Right now (home), Areas, Alert, Groups, Stats (own cigarettes per day, tapped by hand or in the popup that asks when a check-in ends, stored as a number per day; sums of everyone only from 3 people; an opt-in Wrapped opens on 30 December 18:00 with totals per area, alerts and "Coming!", never times; meetup totals; an opt-in leaderboard by meetups or cigarettes), Me, plus sign-up, sign-in, public invite and QR landing pages, admin, and a short "what we store" page. Bottom navigation on phones; on laptops a side menu, wider pages, and the map next to its list. German and English, chosen from the browser and changeable. A footer link to the institute's Impressum and Datenschutz.
+Home (who is outside right now), Areas, Alert, Groups, Stats (own cigarettes per day, tapped by hand or in the popup that asks when a check-in ends, stored as a number per day; sums of everyone only from 3 people; an opt-in Wrapped opens on 30 December 18:00 with totals per area, alerts and "Coming!", never times; meetup totals; an opt-in leaderboard by meetups or cigarettes), Me, plus sign-up, sign-in, public invite and QR landing pages, admin, and a short "what we store" page. Bottom navigation on phones; on laptops a side menu, wider pages, and the map next to its list. German and English, chosen from the browser and changeable. A footer link to the institute's Impressum and Datenschutz.
 
 ## Venue map
 

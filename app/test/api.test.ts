@@ -11,7 +11,7 @@ import type { State } from '../shared/model.ts'
 import { createApp } from '../server/app.ts'
 import { createSession, newRecoveryCodes } from '../server/auth.ts'
 import { totp, totpStep } from '../server/crypto.ts'
-import { cleanup, openDb } from '../server/db.ts'
+import { cleanup, openDb, postChangelog } from '../server/db.ts'
 import { clientIp } from '../server/http.ts'
 import { allowedEndpoint } from '../server/push.ts'
 
@@ -687,4 +687,19 @@ test('status and totals are public and name nobody; small numbers are blurred fo
   assert.deepEqual(s.now, { here: 1, soon: 0, alerts: 0, plans: 0, open: 0 })
   assert.deepEqual(s.totals, { groups: 1, inGroups: 2, devices: 0, counting: 1, smoked: null, wrapped: 0, board: 0, spots: 0, pending: 0, reports: 0 })
   assert.ok(!JSON.stringify(s).includes('boss'), 'no names')
+})
+
+test('changelog.json: posted once, not over a post by hand, not back after deleting', async () => {
+  const { user, db } = setup(), a = user('a') as ReturnType<ReturnType<typeof setup>['user']>
+  const list = JSON.parse(readFileSync(new URL('../changelog.json', import.meta.url), 'utf8'))
+  for (const e of list) assert.ok(e.version.length <= 12 && e.title.length <= 80 && e.body.join('\n').length <= 2000, e.version)
+  db.run("INSERT INTO notices VALUES ('x',NULL,NULL,'By hand','','',1,NULL,?)", list[0].version)
+  postChangelog(db, list)
+  const versions = () => db.all('SELECT version FROM notices ORDER BY created_at').map(r => r.version)
+  assert.deepEqual(versions(), list.map((e: { version: string }) => e.version))
+  assert.equal(db.get('SELECT title FROM notices WHERE version = ?', list[0].version)!.title, 'By hand')
+  assert.equal((await a.do('GET', '/state')).status, 200)
+  db.run('DELETE FROM notices')
+  postChangelog(db, list)
+  assert.deepEqual(versions(), [])
 })

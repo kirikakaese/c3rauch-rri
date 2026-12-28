@@ -112,6 +112,26 @@ export function Row(p: { icon: IconName; label: string; value?: string; to?: str
     : <button type="button" class={cls} role={p.on === undefined ? undefined : 'switch'} aria-checked={p.on} onClick={p.onClick}>{inner}</button>}</li>
 }
 
+/** Slide to the end to confirm, so a pocket cannot do it. A real range input: arrow keys and screen readers work too, and Enter confirms at once. */
+export function Slide({ label, icon, onDone }: { label: string; icon: IconName; onDone: () => unknown }) {
+  const [v, setV] = useState(0), from = useRef<number | null>(null)
+  const done = async () => { from.current = null; setV(100); await onDone(); setV(0) }
+  return <div class="slide-to" style={{ '--v': v / 100 }}>
+    <span aria-hidden="true">{label}</span><i aria-hidden="true"><Icon name={icon} size={24} /></i>
+    <input type="range" min="0" max="100" step="5" value={v} aria-label={label}
+      onPointerDown={() => { from.current = v }}
+      onInput={e => {
+        const n = e.currentTarget.valueAsNumber
+        // A tap on the far end makes some browsers jump there. That is no sliding.
+        if (from.current !== null && Math.abs(n - from.current) > 60) { e.currentTarget.value = String(v); return }
+        if (from.current !== null) from.current = n
+        setV(n)
+      }}
+      onChange={e => { if (e.currentTarget.valueAsNumber >= 95) void done(); else if (from.current !== null) { from.current = null; e.currentTarget.value = '0'; setV(0) } }}
+      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void done() } }} />
+  </div>
+}
+
 export function CheckinForm({ area, kind, onDone }: { area?: string; kind: 'here' | 'soon'; onDone: () => void }) {
   const { state } = useLive(), { run } = useUi()
   const [stored, setArea] = useArea()

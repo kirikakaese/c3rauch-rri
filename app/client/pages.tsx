@@ -17,7 +17,7 @@ import { Icon } from './icons.tsx'
 import { num, VenueMap } from './map.tsx'
 import * as push from './push.ts'
 import { SuggestDialog } from './spots.tsx'
-import { Art, AreaSelect, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Lighter, Link, NoAreas, placeOf, ProfileDialog, Qr, RoleTag, Row, Tags, useArea, useStored } from './ui.tsx'
+import { Art, AreaSelect, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Lighter, Link, NoAreas, placeOf, ProfileDialog, Qr, RoleTag, Row, Slide, Tags, useArea, useStored } from './ui.tsx'
 
 const useState$ = () => useLive().state!
 type Open = 'here' | 'soon' | null
@@ -33,10 +33,12 @@ function MyStatus() {
     <div>
       <h2>{active ? placeOf(active.area) : t('inside')}</h2>
       <p>{active ? `${t(here ? 'minutes_left' : 'starts_in', { n: minutesLeft(active.expiresAt - (here ? 0 : 5 * 60_000), now) })}, ${t(`seen_${active.visibility}` as Key)}` : t('inside_hint')}</p>
-      <div class="actions">{!active ? <><button class="primary" onClick={() => setOpen('here')}>{t('checkin')}</button><button onClick={() => setOpen('soon')}>{t('in_five')}</button></>
-        : here ? <><button class="primary" onClick={() => run(() => api('POST', '/checkin/extend', {}))}>{t('extend')}</button><button onClick={() => run(() => api('DELETE', '/checkin'))}>{t('leave')}</button></>
-        : <><button class="primary" onClick={() => run(() => api('POST', '/checkin', { area: active.area, kind: 'here', minutes: 20, visibility: active.visibility }))}>{t('arrived')}</button><button onClick={() => run(() => api('DELETE', '/checkin'))}>{t('cancel_soon')}</button></>}</div>
+      <div class="actions">{!active ? <button onClick={() => setOpen('soon')}>{t('in_five')}</button>
+        : here ? <button onClick={() => run(() => api('POST', '/checkin/extend', {}))}>{t('extend')}</button>
+        : <button onClick={() => run(() => api('DELETE', '/checkin'))}>{t('cancel_soon')}</button>}</div>
     </div>
+    {here ? <Slide key="out" label={t('slide_out')} icon="leave" onDone={() => run(() => api('DELETE', '/checkin'))} />
+      : <Slide key="in" label={t('slide_in')} icon="flame" onDone={() => !active ? setOpen('here') : run(() => api('POST', '/checkin', { area: active.area, kind: 'here', minutes: 20, visibility: active.visibility }))} />}
     <CheckinDialog kind={open} onClose={() => setOpen(null)} />
   </section>
 }
@@ -383,7 +385,7 @@ export function Stats() {
 
 /** Asks how many it were once a check-in ends, by leaving or by running out, also if the app was closed meanwhile. */
 export function AfterSmoke() {
-  const { me, checkin } = useState$(), { run } = useUi(), now = useNow(), [ask, setAsk] = useState(false), [s, setS] = useState<Smokes | null>(null), [busy, setBusy] = useState(false)
+  const { me, checkin } = useState$(), { run } = useUi(), now = useNow(), [ask, setAsk] = useState(false), [s, setS] = useState<Smokes | null>(null), [gig, setGig] = useState(false), [busy, setBusy] = useState(false)
   const here = checkin?.kind === 'here' && checkin.expiresAt > now ? checkin.expiresAt : 0
   useEffect(() => {
     if (here) return localStorage.setItem('smoking', `${me.id} ${here}`)
@@ -395,12 +397,13 @@ export function AfterSmoke() {
   }, [here, now])
   const add = async (n: number) => {
     setBusy(true)
+    setGig(n > 0)
     await run(async () => setS(await (n ? api('POST', '/smokes', { n }) : api('GET', '/smokes'))))
     setBusy(false)
   }
   if (!ask) return null
   return <Dialog title={t('after_title')} onClose={() => setAsk(false)}>{s
-    ? <><section class="card count" aria-live="polite"><p><b>{s.days.at(-1)!.n}</b> {t('smoked_today')}</p><p>{t('you_total')}: {s.total}</p></section>
+    ? <>{gig && <p class="gig">{t('gig')}</p>}<section class="card count" aria-live="polite"><p><b>{s.days.at(-1)!.n}</b> {t('smoked_today')}</p><p>{t('you_total')}: {s.total}</p></section>
       <button class="primary wide" onClick={() => { setAsk(false); go('/stats') }}>{t('after_stats')}</button></>
     : <><p>{t('after_ask')}</p>
       <div class="four">{[0, 1, 2, 3].map(n => <button disabled={busy} onClick={() => add(n)}>{n || t('after_none')}</button>)}</div>

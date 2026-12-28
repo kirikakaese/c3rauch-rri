@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { widened } from '../shared/lighter.ts'
 
@@ -75,6 +76,8 @@ CREATE TABLE IF NOT EXISTS notices (
   id TEXT PRIMARY KEY, user_id TEXT REFERENCES users ON DELETE CASCADE, from_id TEXT REFERENCES users ON DELETE CASCADE,
   title TEXT NOT NULL, body TEXT NOT NULL, url TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER
 ) STRICT;
+-- Which entries of changelog.json were posted, so that a deleted post does not come back.
+CREATE TABLE IF NOT EXISTS changelog (version TEXT PRIMARY KEY) STRICT;
 CREATE INDEX IF NOT EXISTS notices_user ON notices(user_id, created_at);
 -- Changes to the areas from areas.json (same slug), approved spots (spot-1, ...) and suggestions waiting for a moderator (random slug).
 -- Status 'deleted' is an emptied row: it keeps an official area away and a number from being used again.
@@ -141,6 +144,14 @@ export function openDb(path: string) {
   }
 }
 export type Db = ReturnType<typeof openDb>
+
+/** Posts what is new in changelog.json (oldest first) to everyone's news, once per version. One that was posted by hand is skipped. */
+export function postChangelog(db: Db, entries: { version: string; title: string; body: string[] }[], now = Date.now()) {
+  entries.forEach((e, i) => db.tx(() => {
+    if (db.run('INSERT OR IGNORE INTO changelog VALUES (?)', e.version) && !db.get('SELECT 1 FROM notices WHERE version = ?', e.version))
+      db.run("INSERT INTO notices VALUES (?,NULL,NULL,?,?,'',?,NULL,?)", randomUUID(), e.title, e.body.join('\n'), now + i, e.version)
+  }))
+}
 
 export const ALERT_KEEP = 2 * 3600_000
 export function cleanup(db: Db, now = Date.now()) {
