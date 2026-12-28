@@ -6,6 +6,7 @@ import post from './40c3/Chaospost.svg?raw'
 import skyline from './40c3/Pattern0.svg?raw'
 import scope from './40c3/Pattern_Oscilloscope.svg?raw'
 import star from './40c3/Star.svg?raw'
+import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { isDrawing } from '../shared/lighter.ts'
 import type { Alert, Answer, Board, Notice, Person, Profile, Smokes, Wrapped } from '../shared/model.ts'
@@ -67,7 +68,7 @@ function Nearby() {
 
 export function Now() {
   const s = useState$(), now = useNow(), { run } = useUi()
-  const [filters, setFilters] = useState<string[]>([]), [openId, setOpen] = useState(''), [pinger, setPinger] = useState<Profile | null>(null)
+  const [filters, setFilters] = useState<string[]>([]), [openId, setOpen] = useState(''), [pinger, setPinger] = useState<Profile | null>(null), [inviting, setInviting] = useState(false)
   const everyone = s.people.filter(p => p.expiresAt > now)
   const inAreas = filters.filter(f => areaBySlug(f)), withTags = filters.filter(f => !areaBySlug(f))
   const people = everyone.filter(p => (!inAreas.length || inAreas.includes(p.area)) && withTags.every(x => p.tags.includes(x)))
@@ -79,6 +80,7 @@ export function Now() {
     ...ALL_TAGS.filter(x => filters.includes(x) || everyone.some(p => p.tags.includes(x))).map(x => ({ id: x, label: t(x as Key) }))]
   return <>
     <header class="top"><h1>{t('home_title')}</h1>{everyone.length > 0 && <span>{t('visible_n', { n: everyone.length })}</span>}
+      <button class="round" aria-label={t('invite_app')} onClick={() => setInviting(true)}><Icon name="qr" size={22} /></button>
       <Link class="round bell" to="/news" label={s.unread ? `${t('news')}, ${t('news_unread', { n: s.unread })}` : t('news')}><Icon name="bell" size={22} />{s.unread > 0 && <b class="badge">{s.unread}</b>}</Link></header>
     <MyStatus />
     <div aria-live="polite">
@@ -95,6 +97,7 @@ export function Now() {
     </button></li>)}</ul> : <p class="empty"><Art svg={eyes} cls="eyes" />{t(everyone.length ? 'filter_empty' : hidden ? 'home_hidden' : 'home_empty')}</p>}
     {(!s.checkin || s.checkin.expiresAt <= now) && <Nearby />}
     <Art svg={skyline} cls="skyline" />
+    {inviting && <InviteDialog onClose={() => setInviting(false)} />}
     {open && <ProfileDialog p={open} lit={open.kind === 'here'} fuel={fuelOf(open, now)} where={`${placeOf(open.area)}, ${status(open)}`} onClose={() => setOpen('')} action={
       <button class="primary wide" disabled={open.pinged} onClick={() => run(() => api('POST', '/ping', { userId: open.id }))}>{t(open.pinged ? 'coming_sent' : 'coming')}</button>} />}
     {pinger && <ProfileDialog p={pinger} onClose={() => setPinger(null)} />}
@@ -219,6 +222,16 @@ export function Groups() {
   </>
 }
 
+function ShareLink({ url, children }: { url: string; children?: ComponentChildren }) {
+  const { run } = useUi()
+  return <><Qr text={url} label={url} /><p class="link">{url}</p><div class="stack">
+    {'share' in navigator && <button class="primary" onClick={() => navigator.share({ title: 'Kippr', url }).catch(() => {})}>{t('share')}</button>}
+    <button onClick={() => run(() => navigator.clipboard.writeText(url), t('copied'))}>{t('copy')}</button>{children}</div></>
+}
+/** For everyone: the plain sign-up address, so it never expires and says nothing about who shared it. */
+const InviteDialog = ({ onClose }: { onClose: () => void }) =>
+  <Dialog title={t('invite_app')} onClose={onClose}><p class="hint">{t('invite_app_hint')}</p><ShareLink url={location.origin + '/app/signup'} /></Dialog>
+
 type GroupInfo = { id: string; name: string; owner: boolean; members: (Profile & { owner: boolean })[]; invite: { token: string } | null }
 export function Group({ id }: { id: string }) {
   const s = useState$(), { run } = useUi(), now = useNow()
@@ -249,10 +262,7 @@ export function Group({ id }: { id: string }) {
     <PushHint />
     {dialog === 'rename' && <Dialog title={t('rename')} onClose={() => setDialog(null)}><NameForm value={g.name} button={t('save')} onSave={async name => { const ok = await act('PUT', '', { name }, t('saved')); if (ok) setDialog(null); return ok }} /></Dialog>}
     {dialog === 'invite' && <Dialog title={t('invite')} onClose={() => setDialog(null)}><p class="hint">{t('invite_hint')}</p>
-      {link ? <><Qr text={link} label={link} /><p class="link">{link}</p><div class="stack">
-        {'share' in navigator && <button class="primary" onClick={() => navigator.share({ title: 'Kippr', url: link }).catch(() => {})}>{t('share')}</button>}
-        <button onClick={() => run(() => navigator.clipboard.writeText(link), t('copied'))}>{t('copy')}</button>
-        <button class="plain" onClick={() => act('DELETE', '/invite')}>{t('invite_revoke')}</button></div></>
+      {link ? <ShareLink url={link}><button class="plain" onClick={() => act('DELETE', '/invite')}>{t('invite_revoke')}</button></ShareLink>
         : <button class="primary wide" onClick={() => act('POST', '/invite', {})}>{t('invite_new')}</button>}
     </Dialog>}
     {person && <ProfileDialog p={person} lit={!!spot} fuel={spot ? fuelOf(spot, now) : undefined} where={spot ? placeOf(spot.area) : undefined} onClose={() => setWho('')} action={g.owner && <div class="two">
@@ -409,7 +419,7 @@ export function ProfileForm() {
 
 export function MePage() {
   const { me, checkin } = useState$(), { run } = useUi(), now = useNow()
-  const [blocked, setBlocked] = useState<{ id: string; handle: string; lighter: string }[]>([]), [dialog, setDialog] = useState<'quiet' | 'push' | 'blocked' | null>(null)
+  const [blocked, setBlocked] = useState<{ id: string; handle: string; lighter: string }[]>([]), [dialog, setDialog] = useState<'invite' | 'quiet' | 'push' | 'blocked' | null>(null)
   const loadBlocked = async () => setBlocked(await api('GET', '/blocks'))
   useEffect(() => { void loadBlocked().catch(() => {}) }, [])
   const quiet = me.quietUntil > now, here = checkin?.kind === 'here' && checkin.expiresAt > now, close = () => setDialog(null)
@@ -419,6 +429,7 @@ export function MePage() {
     <div class="who me"><Link to="/me/lighter" label={t('edit_lighter')}><Lighter of={me} lit={here} fuel={here ? fuelOf(checkin, now) : 1} /></Link><div><h1>{me.handle}</h1><RoleTag of={me} />{me.pronouns && <p>{me.pronouns}</p>}{me.dect && <p>DECT <span class="mono">{me.dect}</span></p>}</div></div>
     {me.bio && <p class="bio">{me.bio}</p>}<Tags tags={me.tags} /></section>
     <ul class="rows">
+      <Row icon="qr" label={t('invite_app')} value={t('invite_app_row')} onClick={() => setDialog('invite')} />
       <Row icon="pencil" label={t('edit_profile')} to="/me/edit" />
       <Row icon="palette" label={t('edit_lighter')} to="/me/lighter" />
       <Row icon="moon" label={t('quiet')} value={quiet ? t('quiet_until', { time: time(me.quietUntil) }) : t('quiet_hint')} on={quiet} onClick={() => quiet ? run(() => api('PUT', '/me/quiet', { minutes: 0 })) : setDialog('quiet')} />
@@ -429,6 +440,7 @@ export function MePage() {
       {me.role && <Row icon="shield" label={t('admin')} to="/admin" />}
       <Row icon="heart" label={t('quit_help')} value={`${t('quit_text')} 0800 8 31 31 31`} href="tel:+498008313131" />
     </ul>
+    {dialog === 'invite' && <InviteDialog onClose={close} />}
     {dialog === 'quiet' && <Dialog title={t('quiet')} onClose={close}><p>{t('quiet_hint')}</p><div class="three">{[1, 4, 10].map(n =>
       <button onClick={async () => { if (await run(() => api('PUT', '/me/quiet', { minutes: n * 60 }))) close() }}>{t('hours', { n })}</button>)}</div></Dialog>}
     {dialog === 'push' && <Dialog title={t('push')} onClose={close}><PushSettings /></Dialog>}

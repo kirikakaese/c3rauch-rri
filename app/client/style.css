@@ -275,7 +275,10 @@ footer .plain:hover{background:none;text-decoration:underline}
 .slide .sums{align-self:stretch;margin:0 .5rem}
 .slide .lighter{height:9rem;margin-top:1rem}
 .plan{margin-top:1rem}
-.bell{position:relative;margin-left:auto}
+.bell{position:relative}
+.top:has(.bell){flex-wrap:wrap;gap:0}
+.top:has(.bell) .round{margin:0}
+.top:has(.bell)>span{order:1;width:100%}
 .news{margin-top:1rem}
 .news li{padding:1rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .news small{color:var(--mute)}
