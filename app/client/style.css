@@ -79,7 +79,8 @@ fieldset .hint{margin-top:.5rem}
 .inline>button{width:auto;flex:1 0 auto}
 .two,.three{display:grid;gap:.5rem;grid-template-columns:1fr 1fr}
 .three{grid-template-columns:repeat(3,1fr)}
-.two button,.three button{padding-inline:.375rem}
+.four{display:grid;gap:.5rem;grid-template-columns:repeat(4,1fr)}
+.two button,.three button,.four button{padding-inline:.375rem}
 .card{border:2px solid var(--key);background:var(--card);padding:1rem;margin-top:1rem;display:grid;gap:.75rem;min-width:0;overflow-wrap:anywhere}
 
 .top{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:1rem}

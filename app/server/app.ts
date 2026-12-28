@@ -147,9 +147,9 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   // Counter: only a number per day, never a time or place.
   api.get('/smokes', c => c.json(smokes(db, c.get('user'), cfg.wrappedAt)))
   api.post('/smokes', async c => {
-    const id = c.get('user').id, day = today()
-    if (oneOf((await body(c)).n, [1, -1]) === 1)
-      db.run('INSERT INTO smokes VALUES (?,?,1) ON CONFLICT DO UPDATE SET n = min(n + 1, 200)', id, day)
+    const id = c.get('user').id, day = today(), n = oneOf((await body(c)).n, [1, 2, 3, -1])
+    if (n > 0)
+      db.run('INSERT INTO smokes VALUES (?,?,?) ON CONFLICT DO UPDATE SET n = min(n + excluded.n, 200)', id, day, n)
     else {
       db.run('UPDATE smokes SET n = n - 1 WHERE user_id = ? AND day = ?', id, day)
       db.run('DELETE FROM smokes WHERE n <= 0')

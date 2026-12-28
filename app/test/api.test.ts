@@ -358,9 +358,9 @@ test('every smoking area has a source and a unique slug', () => {
 test('counter: own number per day, sums only from 3 people, delete', async () => {
   const { user, db } = setup(), [a, b, c] = ['a', 'b', 'c'].map(user) as [ReturnType<typeof user>, ReturnType<typeof user>, ReturnType<typeof user>]
   const add = (u: typeof a, n: unknown) => u.do('POST', '/smokes', { n })
-  for (const bad of [0, 2, '1', null]) assert.equal((await add(a, bad)).status, 400)
+  for (const bad of [0, 4, -2, '1', null]) assert.equal((await add(a, bad)).status, 400)
   assert.equal((await add(a, -1)).body.total, 0, 'never below zero')
-  await add(a, 1); await add(a, 1); await add(a, -1); await add(a, 1)
+  await add(a, 2); await add(a, -1); await add(a, 1)
   const two = (await add(b, 1)).body
   assert.equal(two.days.length, 7)
   assert.equal(two.days[6].n, 1, 'B sees only their own')

@@ -81,7 +81,7 @@ The home screen: a grid of people who are checked in and visible to you, with ha
 
 ### Pages
 
-Right now (home), Areas, Alert, Groups, Stats (own cigarettes per day, tapped by hand, stored as a number per day; sums of everyone only from 3 people; an opt-in Wrapped opens on 30 December 18:00 with totals per area, alerts and "Coming!", never times; meetup totals; an opt-in leaderboard by meetups or cigarettes), Me, plus sign-up, sign-in, public invite and QR landing pages, admin, and a short "what we store" page. Bottom navigation on phones; on laptops a side menu, wider pages, and the map next to its list. German and English, chosen from the browser and changeable. A footer link to the institute's Impressum and Datenschutz.
+Right now (home), Areas, Alert, Groups, Stats (own cigarettes per day, tapped by hand or in the popup that asks when a check-in ends, stored as a number per day; sums of everyone only from 3 people; an opt-in Wrapped opens on 30 December 18:00 with totals per area, alerts and "Coming!", never times; meetup totals; an opt-in leaderboard by meetups or cigarettes), Me, plus sign-up, sign-in, public invite and QR landing pages, admin, and a short "what we store" page. Bottom navigation on phones; on laptops a side menu, wider pages, and the map next to its list. German and English, chosen from the browser and changeable. A footer link to the institute's Impressum and Datenschutz.
 
 ## Venue map
 

@@ -380,6 +380,33 @@ export function Stats() {
   </>
 }
 
+/** Asks how many it were once a check-in ends, by leaving or by running out, also if the app was closed meanwhile. */
+export function AfterSmoke() {
+  const { me, checkin } = useState$(), { run } = useUi(), now = useNow(), [ask, setAsk] = useState(false), [s, setS] = useState<Smokes | null>(null), [busy, setBusy] = useState(false)
+  const here = checkin?.kind === 'here' && checkin.expiresAt > now ? checkin.expiresAt : 0
+  useEffect(() => {
+    if (here) return localStorage.setItem('smoking', `${me.id} ${here}`)
+    const [id, until] = localStorage.getItem('smoking')?.split(' ') ?? []
+    // Never on top of something else someone is doing: then it waits.
+    if (!id || document.querySelector('dialog[open]')) return
+    localStorage.removeItem('smoking')
+    if (id === me.id && now - Number(until) < 6 * 3600_000) { setS(null); setAsk(true) }
+  }, [here, now])
+  const add = async (n: number) => {
+    setBusy(true)
+    await run(async () => setS(await (n ? api('POST', '/smokes', { n }) : api('GET', '/smokes'))))
+    setBusy(false)
+  }
+  if (!ask) return null
+  return <Dialog title={t('after_title')} onClose={() => setAsk(false)}>{s
+    ? <><section class="card count" aria-live="polite"><p><b>{s.days.at(-1)!.n}</b> {t('smoked_today')}</p><p>{t('you_total')}: {s.total}</p></section>
+      <button class="primary wide" onClick={() => { setAsk(false); go('/stats') }}>{t('after_stats')}</button></>
+    : <><p>{t('after_ask')}</p>
+      <div class="four">{[0, 1, 2, 3].map(n => <button disabled={busy} onClick={() => add(n)}>{n || t('after_none')}</button>)}</div>
+      <button class="plain wide" onClick={() => setAsk(false)}>{t('after_skip')}</button>
+      <p class="hint">{t('smoked_consent')}</p></>}</Dialog>
+}
+
 export function WrappedPage() {
   const { me } = useState$(), [w, setW] = useState<Wrapped | null>(null), [early, setEarly] = useState(false)
   useEffect(() => { api('GET', '/wrapped').then(setW, () => setEarly(true)) }, [])

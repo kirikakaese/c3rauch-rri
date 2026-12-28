@@ -5,7 +5,7 @@ import { begin, go, type Ui, UiContext, useLive, useRoute } from './app.ts'
 import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
 import { LighterForm } from './designer.tsx'
 import { errorText, type Key, lang, setLang, t } from './i18n.ts'
-import { Admin, AlertPage, AreaLanding, Areas, Group, Groups, Invite, MePage, News, Now, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
+import { Admin, AfterSmoke, AlertPage, AreaLanding, Areas, Group, Groups, Invite, MePage, News, Now, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
 import { QrSheets } from './posters.tsx'
 import { MapEditor } from './spots.tsx'
 import { NumbersPage, StatusPage } from './status.tsx'
@@ -102,6 +102,7 @@ function App() {
     <div class="toasts" role="status" popover="manual" ref={toastBox}>{toast && <div class="toast"><span>{toast.text}</span>{toast.retry
       ? <button onClick={toast.retry}>{t('retry')}</button> : <button class="plain" onClick={() => setToast(null)}>{t('close')}</button>}</div>}</div>
     {splash && live.state && <SplashScreen splash={splash} onClose={() => setSplash(null)} />}
+    {live.state && !codes && !splash && <AfterSmoke />}
     {reauth && live.state && <Reauth onDone={reauth} onClose={() => setReauth(null)} />}
   </UiContext.Provider>
 }

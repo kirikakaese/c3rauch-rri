@@ -251,6 +251,9 @@ try {
   await a.page.locator('.tile').waitFor({ state: 'detached', timeout: 15_000 })
   await a.page.getByRole('button', { name: 'Einchecken' }).waitFor()
   await b.page.getByRole('button', { name: 'Check in' }).waitFor({ timeout: 15_000 })
+  // Time ran out, so both are asked how many it were. Nobody has to answer.
+  await a.tap('Nicht zählen')
+  await b.tap('Do not count')
 
   await a.nav('Statistik')
   const past = new DatabaseSync(join(data, 'kippr.db'))
@@ -272,6 +275,17 @@ try {
   await a.page.getByText('Es ist jemand draußen').waitFor()
   await a.shot('hidden')
   await b.tap('Check out')
+  // The break is over: how many? Answering counts, and it asks once.
+  await b.page.getByText('How many did you smoke?').waitFor()
+  await b.shot('after-ask')
+  await b.page.getByRole('dialog').getByRole('button', { name: '2', exact: true }).click()
+  await b.page.getByRole('dialog').getByText('smoked today').waitFor()
+  assert.equal(await b.page.locator('dialog .count b').innerText(), '2')
+  await b.shot('after-done')
+  await b.page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await b.page.reload()
+  await b.page.getByRole('button', { name: 'Check in', exact: true }).waitFor()
+  assert.equal(await b.page.getByRole('dialog').count(), 0)
   await a.page.getByText('Niemand Sichtbares draußen').waitFor()
 
   // Sign out, then back in with the passkey.
