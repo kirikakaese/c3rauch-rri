@@ -23,9 +23,8 @@ mkdirSync(data, { recursive: true, mode: 0o700 })
 
 const db = openDb(join(data, 'kippr.db'))
 cleanup(db)
-setInterval(() => { try { cleanup(db) } catch (e) { console.error('cleanup failed', e) } }, 60_000)
 
-const { app } = createApp(db, {
+const { app, remind } = createApp(db, {
   origin: need('KIPPR_ORIGIN', () => 'http://localhost:5173'),
   key,
   admins: new Set((env.KIPPR_ADMINS ?? '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean)),
@@ -34,6 +33,8 @@ const { app } = createApp(db, {
   wrappedAt: Date.parse(env.KIPPR_WRAPPED_AT ?? '2026-12-30T18:00:00+01:00'),
   vapid: { publicKey: need('VAPID_PUBLIC', () => devVapid.publicKey), privateKey: need('VAPID_PRIVATE', () => devVapid.privateKey) },
 })
+
+setInterval(() => { try { cleanup(db); remind() } catch (e) { console.error('cleanup failed', e) } }, 60_000)
 
 const dist = join(root, 'dist')
 app.use('*', async (c, next) => {

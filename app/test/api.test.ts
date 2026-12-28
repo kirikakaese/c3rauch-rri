@@ -20,7 +20,7 @@ const [A, B] = areas.map((a: any) => a.slug)
 function setup(admins: string[] = [], wrappedAt = 0) {
   const db = openDb(':memory:')
   const pushed: string[][] = []
-  const { app } = createApp(db, {
+  const { app, remind } = createApp(db, {
     origin: ORIGIN, key: Buffer.alloc(32, 1), admins: new Set(admins), areas, trustProxy: false, wrappedAt, vapid: webpush.generateVAPIDKeys(),
   }, async ids => { pushed.push(ids) })
   const call = async (cookie: string, method: string, path: string, json?: unknown, headers = {}) => {
@@ -54,7 +54,7 @@ function setup(admins: string[] = [], wrappedAt = 0) {
     return { id: id as string, token: token as string }
   }
   const here = (u: U, visibility = 'all', area = A) => u.do('POST', '/checkin', { area, kind: 'here', minutes: 20, visibility })
-  return { db, call, user, group, here, pushed }
+  return { db, call, user, group, here, pushed, remind }
 }
 
 test('TOTP matches the RFC 6238 vectors', () => {
@@ -340,4 +340,33 @@ test('wrapped: opt-in totals, closed until the end, deleted when turned off', as
   assert.equal(db.get('SELECT count(*) n FROM tally WHERE user_id = ?', a.id)!.n, 0)
   const early = setup([], Date.now() + 60_000), x = early.user('x')
   assert.equal((await x.do('GET', '/wrapped')).status, 404)
+})
+
+test('meetups: announced, answered by the group, reminded once, cancelled', async () => {
+  const { user, group, db, pushed, remind, MINUTE } = { ...setup(), MINUTE: 60_000 }
+  const a = user('a'), b = user('b'), c = user('c'), out = user('out'), g = await group(a, b, c), at = Date.now() + 60 * MINUTE
+  const plan = (u: typeof a, t: unknown) => u.do('POST', `/groups/${g.id}/plan`, { area: A, at: t })
+  for (const bad of [undefined, 'x', at + .5, Date.now(), Date.now() + 5 * 1440 * MINUTE]) assert.equal((await plan(a, bad)).status, 400, String(bad))
+  assert.equal((await plan(out, at)).status, 404)
+  assert.equal((await plan(a, at)).status, 200)
+  assert.deepEqual(pushed.at(-1)!.sort(), [b.id, c.id])
+  assert.equal((await a.do('POST', `/groups/${g.id}/alert`, { area: A, when: 'now' })).status, 200, 'a meetup does not use up the alert')
+  const p = (await b.state()).alerts.find(x => x.planned)!
+  await b.do('PUT', `/alerts/${p.id}/answer`, { answer: 'coming' })
+  await c.do('PUT', `/alerts/${p.id}/answer`, { answer: 'no' })
+  assert.deepEqual((await c.state()).alerts.find(x => x.planned)!.answers.map(x => x.handle), ['b', 'c'], 'the group sees who is coming')
+  const before = pushed.length
+  remind(at - 11 * MINUTE)
+  assert.equal(pushed.length, before, 'too early')
+  remind(at - 9 * MINUTE); remind(at - 8 * MINUTE)
+  assert.deepEqual(pushed.slice(before), [[a.id, b.id]], 'once, only those coming')
+  cleanup(db, at + 119 * MINUTE)
+  assert.equal(db.get('SELECT count(*) n FROM alerts')!.n, 1, 'the alert is gone, the meetup stays until 2 hours after its start')
+  assert.equal((await b.do('DELETE', '/plans/' + p.id)).status, 404, 'only the planner cancels')
+  assert.equal((await a.do('DELETE', '/plans/' + p.id)).status, 200)
+  assert.deepEqual(pushed.at(-1), [b.id])
+  for (let i = 0; i < 3; i++) assert.equal((await plan(b, at)).status, 200)
+  assert.equal((await plan(b, at)).status, 409)
+  await b.do('DELETE', `/groups/${g.id}/members/${b.id}`)
+  assert.equal((await a.state()).alerts.length, 0, 'plans leave with the planner')
 })

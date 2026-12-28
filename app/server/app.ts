@@ -256,16 +256,16 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
 
   // Alerts
+  const listeners = (sender: string, groupId: string) => db.all(`SELECT u.id FROM group_members m JOIN users u ON u.id = m.user_id
+    WHERE ${REACHABLE} AND m.group_id = ? AND m.muted = 0 AND u.id <> ?`, sender, sender, groupId, sender).map(r => r.id as string)
   api.post('/groups/:id/alert', async c => {
     const b = await body(c), g = group(c), u = c.get('user'), a = area(b.area), now = Date.now()
     const inFive = oneOf(b.when, ['now', 'in5']) === 'in5'
-    if (!db.run(`INSERT INTO alerts SELECT ?,?,?,?,?,? WHERE NOT EXISTS (
-      SELECT 1 FROM alerts WHERE group_id = ? AND sender_id = ? AND created_at > ?)`,
+    if (!db.run(`INSERT INTO alerts SELECT ?,?,?,?,?,?,0 WHERE NOT EXISTS (
+      SELECT 1 FROM alerts WHERE group_id = ? AND sender_id = ? AND created_at > ? AND NOT planned)`,
       randomUUID(), g.id, u.id, a.slug, now + (inFive ? 5 * MIN : 0), now, g.id, u.id, now - ALERT_GAP)) throw new Fail(429, 'alert_too_soon')
     tally(db, u.id, 'alert')
-    const to = db.all(`SELECT u.id FROM group_members m JOIN users u ON u.id = m.user_id
-      WHERE ${REACHABLE} AND m.group_id = ? AND m.muted = 0 AND u.id <> ?`, u.id, u.id, g.id, u.id).map(r => r.id)
-    notify(to, r => {
+    notify(listeners(u.id, g.id), r => {
       const en = r.lang === 'en'
       return {
         title: en ? `${u.handle} is going for a smoke` : `${u.handle} geht eine rauchen`,
@@ -278,11 +278,44 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.put('/alerts/:id/answer', async c => {
     const answer = oneOf((await body(c)).answer, ANSWERS), u = c.get('user')
     const alert = db.get(`SELECT a.id FROM alerts a JOIN group_members m ON m.group_id = a.group_id JOIN users u ON u.id = a.sender_id
-      WHERE ${REACHABLE} AND a.id = ? AND m.user_id = ? AND a.sender_id <> ? AND m.joined_at <= a.created_at`, u.id, u.id, c.req.param('id'), u.id, u.id)
+      WHERE ${REACHABLE} AND a.id = ? AND m.user_id = ? AND a.sender_id <> ? AND (a.planned OR m.joined_at <= a.created_at)`, u.id, u.id, c.req.param('id'), u.id, u.id)
     if (!alert) throw new Fail(404, 'gone')
     db.run('INSERT INTO alert_answers VALUES (?,?,?) ON CONFLICT DO UPDATE SET answer = excluded.answer', alert.id, u.id, answer)
     return ok(c)
   })
+
+  // Meetups for later: an alert row with a start time, announced now and again shortly before.
+  const coming = (plan: Row) => db.all(`SELECT u.id FROM alert_answers x JOIN users u ON u.id = x.user_id
+    WHERE ${REACHABLE} AND x.alert_id = ? AND x.answer = 'coming'`, plan.sender_id, plan.sender_id, plan.id).map(r => r.id as string)
+  const meet = (plan: Row, title: (en: boolean) => string) => (r: Row): Message => {
+    const en = r.lang === 'en', a = areas.get(plan.area)
+    const when = new Date(plan.starts_at).toLocaleString(en ? 'en-GB' : 'de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })
+    return { title: title(en), body: [when, a && (en ? a.name_en : a.name_de)].filter(Boolean).join(', '), url: '/app/alert', tag: 'plan-' + plan.id }
+  }
+  api.post('/groups/:id/plan', async c => {
+    const b = await body(c), g = group(c), u = c.get('user'), now = Date.now()
+    const plan = { id: randomUUID(), sender_id: u.id, area: area(b.area).slug, starts_at: b.at as number }
+    if (!Number.isInteger(b.at) || plan.starts_at < now + 5 * MIN || plan.starts_at > now + 4 * 1440 * MIN) throw new Fail(400, 'bad_time')
+    limit('plan:' + u.id, 10, 60)
+    if (db.get('SELECT count(*) n FROM alerts WHERE group_id = ? AND sender_id = ? AND planned AND starts_at > ?', g.id, u.id, now)!.n >= 3) throw new Fail(409, 'too_many_plans')
+    db.run('INSERT INTO alerts VALUES (?,?,?,?,?,?,?)', plan.id, g.id, u.id, plan.area, plan.starts_at, now, plan.starts_at < now + 15 * MIN ? 2 : 1)
+    notify(listeners(u.id, g.id), meet(plan, en => en ? `${u.handle} is planning a smoke` : `${u.handle} plant eine Raucherpause`))
+    return ok(c)
+  })
+  api.delete('/plans/:id', c => {
+    const u = c.get('user'), plan = db.get('SELECT * FROM alerts WHERE id = ? AND sender_id = ? AND planned', c.req.param('id'), u.id)
+    if (!plan) throw new Fail(404, 'gone')
+    if (plan.starts_at > Date.now()) notify(coming(plan), meet(plan, en => en ? `${u.handle} cancelled the meetup` : `${u.handle} hat das Treffen abgesagt`))
+    db.run('DELETE FROM alerts WHERE id = ?', plan.id)
+    return ok(c)
+  })
+  /** Reminds everyone who is coming 10 minutes before. Called every minute. */
+  const remind = (now = Date.now()) => {
+    for (const plan of db.all('SELECT a.* FROM alerts a JOIN users u ON u.id = a.sender_id WHERE a.planned = 1 AND a.starts_at <= ? AND u.suspended = 0', now + 10 * MIN)) {
+      db.run('UPDATE alerts SET planned = 2 WHERE id = ?', plan.id)
+      if (plan.starts_at > now) notify([plan.sender_id, ...coming(plan)], meet(plan, en => en ? 'Your smoke is coming up' : 'Gleich geht ihr eine rauchen'))
+    }
+  }
 
   api.post('/push', async c => {
     const b = await body(c), k = b.keys as any, endpoint = typeof b.endpoint === 'string' ? b.endpoint : ''
@@ -357,5 +390,5 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.all('*', () => { throw new Fail(404, 'gone') })
 
   app.route('/api', api)
-  return { app, stream }
+  return { app, stream, remind }
 }

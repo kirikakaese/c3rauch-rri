@@ -85,6 +85,9 @@ export function openDb(path: string) {
     raw.exec("ALTER TABLE users ADD COLUMN lighter TEXT NOT NULL DEFAULT ''")
   if (!raw.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'wrapped'))
     raw.exec('ALTER TABLE users ADD COLUMN wrapped INTEGER NOT NULL DEFAULT 0')
+  // planned: 0 = alert, 1 = meetup still to be announced shortly before, 2 = already announced.
+  if (!raw.prepare('PRAGMA table_info(alerts)').all().some(c => c.name === 'planned'))
+    raw.exec('ALTER TABLE alerts ADD COLUMN planned INTEGER NOT NULL DEFAULT 0')
   const cache = new Map<string, ReturnType<typeof raw.prepare>>()
   const stmt = (sql: string) => {
     let s = cache.get(sql)
@@ -117,6 +120,6 @@ export function cleanup(db: Db, now = Date.now()) {
   db.run('DELETE FROM checkins WHERE expires_at <= ?', now)
   db.run('DELETE FROM sessions WHERE expires_at <= ?', now)
   db.run('DELETE FROM invites WHERE expires_at <= ?', now)
-  db.run('DELETE FROM alerts WHERE created_at <= ?', now - ALERT_KEEP)
+  db.run('DELETE FROM alerts WHERE CASE WHEN planned THEN starts_at ELSE created_at END <= ?', now - ALERT_KEEP)
   db.run('DELETE FROM reports WHERE created_at <= ?', now - 30 * 86400_000)
 }

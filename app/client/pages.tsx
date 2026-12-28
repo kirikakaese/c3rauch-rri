@@ -3,7 +3,7 @@ import { isDrawing } from '../shared/lighter.ts'
 import type { Alert, Answer, Person, Profile, Smokes, Wrapped } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, MAX_TAGS, TAGS } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, minutesLeft, useLive, useNow, useUi } from './app.ts'
-import { areaName, areaWhere, date, type Key, lang, setLang, t, time, weekday } from './i18n.ts'
+import { areaName, areaWhere, date, type Key, lang, setLang, t, time, weekday, weekdayTime } from './i18n.ts'
 import { Icon } from './icons.tsx'
 import { num, VenueMap } from './map.tsx'
 import * as push from './push.ts'
@@ -33,12 +33,15 @@ function MyStatus() {
 
 function AlertCard({ a }: { a: Alert }) {
   const { run } = useUi(), now = useNow(), [who, setWho] = useState(false)
-  const when = a.startsAt > now ? t('starts_in', { n: minutesLeft(a.startsAt, now) }) : t('starts_now')
+  const coming = a.answers.filter(x => x.answer === 'coming').map(x => x.handle)
+  const when = a.planned ? weekdayTime(a.startsAt) : a.startsAt > now ? t('starts_in', { n: minutesLeft(a.startsAt, now) }) : t('starts_now')
   return <article class="card">
     <button class="person" onClick={() => setWho(true)}><Lighter of={a.sender} lit />
-      <span><b>{t('alert_says', { who: a.sender.handle })}</b><small>{a.groupName}, {placeOf(a.area)}, {when}</small></span></button>
-    <div class="three">{ANSWERS.map(x => <button class={a.myAnswer === x ? 'primary' : ''} aria-pressed={a.myAnswer === x}
-      onClick={() => run(() => api('PUT', `/alerts/${a.id}/answer`, { answer: x satisfies Answer }))}>{t(`a_${x}` as Key)}</button>)}</div>
+      <span><b>{a.planned && a.mine ? t('plan_mine') : t(a.planned ? 'plan_says' : 'alert_says', { who: a.sender.handle })}</b><small>{a.groupName}, {placeOf(a.area)}, {when}</small></span></button>
+    {a.planned && <p class="hint">{coming.length ? t('plan_coming', { who: coming.join(', ') }) : t('alert_waiting')}</p>}
+    {a.mine ? <button class="wide danger" onClick={() => confirm(t('plan_cancel_confirm')) && void run(() => api('DELETE', '/plans/' + a.id))}>{t('plan_cancel')}</button>
+    : <div class={a.planned ? 'two' : 'three'}>{ANSWERS.filter(x => !a.planned || x !== 'later').map(x => <button class={a.myAnswer === x ? 'primary' : ''} aria-pressed={a.myAnswer === x}
+      onClick={() => run(() => api('PUT', `/alerts/${a.id}/answer`, { answer: x satisfies Answer }))}>{t(a.planned && x === 'no' ? 'a_cant' : `a_${x}` as Key)}</button>)}</div>}
     {who && <ProfileDialog p={a.sender} lit onClose={() => setWho(false)} />}
   </article>
 }
@@ -97,17 +100,36 @@ export function AreaLanding({ slug }: { slug: string }) {
   return <><h1>{t('qr_title')}</h1><CheckinForm area={slug} kind="here" onDone={() => go('/', true)} /></>
 }
 
+/** For datetime-local fields, which want local time without a zone. */
+const localTime = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+function PlanDialog({ group, onClose }: { group: string; onClose: () => void }) {
+  const { groups } = useState$(), { run } = useUi(), now = useNow(), [busy, setBusy] = useState(false)
+  const [to, setTo] = useState(group), [area, setArea] = useStored('area', areas[0]!.slug, areas.map(a => a.slug))
+  const [at, setAt] = useState(() => localTime(Math.ceil((now + 20 * 60_000) / 1800_000) * 1800_000))
+  return <Dialog title={t('plan_new')} onClose={onClose}><form onSubmit={async e => {
+    e.preventDefault()
+    setBusy(true)
+    if (await run(() => api('POST', `/groups/${to}/plan`, { area, at: new Date(at).getTime() }), t('plan_done'))) onClose()
+    setBusy(false)
+  }}>
+    {groups.length > 1 && <Choice chips legend={t('alert_group')} value={to} onChange={setTo} options={groups.map(g => ({ value: g.id, label: g.name }))} />}
+    <Field label={t('when')} hint={t('plan_hint')}><input type="datetime-local" required value={at} min={localTime(now + 5 * 60_000)} max={localTime(now + 4 * 86400_000)} onInput={e => setAt(e.currentTarget.value)} /></Field>
+    <AreaSelect value={area} onChange={setArea} />
+    <button class="primary" disabled={busy}>{t('plan_send')}</button>
+  </form></Dialog>
+}
+
 export function AlertPage() {
   const { groups, alerts, checkin, me } = useState$(), { run } = useUi(), now = useNow()
   const [group, setGroup] = useStored('alert-group', groups[0]?.id ?? '', groups.map(g => g.id))
   const [area, setArea] = useStored('area', areas[0]!.slug, areas.map(a => a.slug))
   const [when, setWhen] = useStored('alert-when', 'now', ['now', 'in5'])
-  const [busy, setBusy] = useState(false), [again, setAgain] = useState(false), [open, setOpen] = useState<Open>(null)
+  const [busy, setBusy] = useState(false), [again, setAgain] = useState(false), [planning, setPlanning] = useState(false), [open, setOpen] = useState<Open>(null)
   const target = groups.some(g => g.id === group) ? group : groups[0]?.id
   if (!target) return <><h1>{t('alert_title')}</h1><div class="lonely"><Lighter of={me} fuel={1} /><p>{t('alert_none')}</p><Link class="button primary" to="/groups">{t('groups')}</Link></div></>
-  const sent = again ? undefined : alerts.find(a => a.mine && a.groupId === target)
+  const sent = again ? undefined : alerts.find(a => a.mine && !a.planned && a.groupId === target)
   const coming = sent?.answers.filter(x => x.answer === 'coming') ?? []
-  const others = alerts.filter(a => !a.mine)
+  const others = alerts.filter(a => !a.mine && !a.planned), plans = alerts.filter(a => a.planned)
   return <>
     <h1>{t(sent ? 'alert_sent' : 'alert_title')}</h1>
     {groups.length > 1 && <Choice chips legend={t('alert_group')} value={target} onChange={setGroup} options={groups.map(g => ({ value: g.id, label: g.name }))} />}
@@ -129,6 +151,9 @@ export function AlertPage() {
       <Choice legend={t('when')} value={when} onChange={setWhen} options={[{ value: 'now', label: t('when_now') }, { value: 'in5', label: t('when_in5') }]} />
       <AreaSelect value={area} onChange={setArea} />
     </form>}
+    <section aria-live="polite"><h2>{t('plans')}</h2>{plans.map(a => <AlertCard key={a.id} a={a} />)}
+      <button class="wide plan" onClick={() => setPlanning(true)}>{t('plan_new')}</button></section>
+    {planning && <PlanDialog group={target} onClose={() => setPlanning(false)} />}
     <PushHint />
     {others.length > 0 && <section aria-live="polite"><h2>{t('recent_alerts')}</h2>{others.map(a => <AlertCard key={a.id} a={a} />)}</section>}
   </>

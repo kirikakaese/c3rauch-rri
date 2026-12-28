@@ -39,6 +39,8 @@ export type Checkin = { id: string; area: string; kind: 'here' | 'soon'; visibil
 export type Person = Profile & { area: string; kind: 'here' | 'soon'; expiresAt: number; pinged: boolean }
 export type Alert = {
   id: string; groupId: string; groupName: string; area: string; startsAt: number; mine: boolean
+  /** A meetup for later. Everyone in the group sees who is coming; for alerts only the sender does. */
+  planned: boolean
   sender: Profile; myAnswer: Answer | null; answers: { handle: string; lighter: string; answer: Answer }[]
 }
 export type State = {

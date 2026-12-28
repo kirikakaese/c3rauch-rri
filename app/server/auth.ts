@@ -308,7 +308,8 @@ export function authRoutes({ db, cfg, limit, changed }: Deps, requireUser: any) 
 
 /** Removes a member. Ownership passes to the longest-standing member; an empty group disappears. */
 export function leaveGroup(db: Db, groupId: string, userId: string) {
-  db.run('DELETE FROM alerts WHERE group_id = ? AND sender_id = ? AND created_at <= ?', groupId, userId, Date.now() - 5 * 60_000)
+  db.run('DELETE FROM alerts WHERE group_id = ? AND sender_id = ? AND (planned OR created_at <= ?)', groupId, userId, Date.now() - 5 * 60_000)
+  db.run('DELETE FROM alert_answers WHERE user_id = ? AND alert_id IN (SELECT id FROM alerts WHERE group_id = ? AND planned)', userId, groupId)
   db.run('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', groupId, userId)
   if (!db.get('SELECT 1 FROM groups WHERE id = ? AND owner_id = ?', groupId, userId)) return
   const next = db.get('SELECT user_id FROM group_members WHERE group_id = ? ORDER BY joined_at, rowid LIMIT 1', groupId)

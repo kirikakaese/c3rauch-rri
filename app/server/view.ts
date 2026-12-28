@@ -96,17 +96,17 @@ export function state(db: Db, me: Row, shared: State['counts'], admins: Set<stri
   people.sort((a, b) => score(b) - score(a) || a.handle.localeCompare(b.handle))
 
   const alerts: Alert[] = db.all(
-    `SELECT ${FIELDS}, a.id AS alert_id, a.group_id, g.name AS group_name, a.area, a.starts_at, x.answer
+    `SELECT ${FIELDS}, a.id AS alert_id, a.group_id, g.name AS group_name, a.area, a.starts_at, a.planned, x.answer
      FROM alerts a JOIN groups g ON g.id = a.group_id JOIN users u ON u.id = a.sender_id
      JOIN group_members m ON m.group_id = a.group_id AND m.user_id = ?
      LEFT JOIN alert_answers x ON x.alert_id = a.id AND x.user_id = m.user_id
-     WHERE ${REACHABLE} AND a.starts_at > ? AND m.joined_at <= a.created_at
-     AND (u.id = m.user_id OR (m.muted = 0 AND ? <= ?)) ORDER BY a.created_at DESC`,
+     WHERE ${REACHABLE} AND a.starts_at > ? AND (a.planned OR m.joined_at <= a.created_at)
+     AND (a.planned OR u.id = m.user_id OR (m.muted = 0 AND ? <= ?)) ORDER BY a.planned, CASE WHEN a.planned THEN a.starts_at ELSE -a.created_at END`,
     v, v, v, now - ALERT_SHOWN, me.quiet_until, now,
   ).map(r => ({
     id: r.alert_id, groupId: r.group_id, groupName: r.group_name, area: r.area, startsAt: r.starts_at,
-    mine: r.id === v, sender: profile(r, f), myAnswer: r.answer,
-    answers: r.id !== v ? [] : db.all(
+    planned: !!r.planned, mine: r.id === v, sender: profile(r, f), myAnswer: r.answer,
+    answers: r.id !== v && !r.planned ? [] : db.all(
       `SELECT u.handle, u.lighter, x.answer FROM alert_answers x JOIN users u ON u.id = x.user_id
        WHERE ${REACHABLE} AND x.alert_id = ? ORDER BY x.rowid`, v, v, r.alert_id,
     ).map(a => ({ handle: a.handle, lighter: a.lighter, answer: a.answer })),
