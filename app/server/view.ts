@@ -210,7 +210,7 @@ export const toMe = (u: Row): Me => ({
   hasPassword: u.password_hash !== null,
 })
 
-/** Totals for the moderators. Counts only: no names, and the cigarettes follow the same rule of 3 as everywhere. */
+/** All totals, as the moderators see them. Counts only: no names, and the cigarettes follow the same rule of 3 as everywhere. */
 export function adminStats(db: Db, online: number, peak: number, now = Date.now()): AdminStats {
   const n = (sql: string, ...p: number[]) => (db.get(sql, ...p)!.n ?? 0) as number
   const noon = Date.parse(today(now) + 'T12:00:00Z'), joined = db.all('SELECT created_at FROM users WHERE created_at > ?', now - 8 * 86400_000).map(r => today(r.created_at))
@@ -232,4 +232,10 @@ export function adminStats(db: Db, online: number, peak: number, now = Date.now(
       counting: smoked.people, smoked: sum(smoked), wrapped: u.wrapped ?? 0, board: u.board ?? 0, spots: s.live ?? 0, pending: s.pending ?? 0, reports: n('SELECT count(*) n FROM reports'),
     },
   }
+}
+/** The totals as everyone else sees them: nothing about moderation, and no number small enough to point at a person. */
+export function publicStats(s: AdminStats): AdminStats {
+  const { suspended, ...people } = s.people, { pending, reports, ...totals } = s.totals
+  const blur = <T extends object>(group: T) => Object.fromEntries(Object.entries(group).map(([k, n]) => [k, n === 1 || n === 2 ? '1-2' : n])) as T
+  return { days: s.days, people: blur(people), now: blur(s.now), totals: blur(totals) }
 }

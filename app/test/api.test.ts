@@ -618,19 +618,24 @@ test('smoking spots: suggest, approve, reject, edit and hide', async () => {
   assert.equal((await here(b, 'all')).status, 200)
 })
 
-test('status is public and names nobody; the totals are for moderators', async () => {
+test('status and totals are public and name nobody; small numbers are blurred for all but moderators', async () => {
   const { db, call, user, here, group } = setup(['boss']), boss = user('boss'), a = user('a'), b = user('b')
   const status = await call('', 'GET', '/status')
   assert.equal(status.status, 200)
   assert.deepEqual(Object.keys(status.body).sort(), ['backupAt', 'online', 'since', 'version'])
-  assert.equal((await a.do('GET', '/admin/stats')).status, 404)
   db.run('UPDATE users SET created_at = ?', Date.now())
   db.run("UPDATE users SET suspended = 1, lang = 'en' WHERE id = ?", b.id)
   await here(a)
   await group(boss, a)
   await a.do('POST', '/smokes', { n: 1 })
   await a.stream()
-  const s = (await boss.do('GET', '/admin/stats')).body
+  const s = (await boss.do('GET', '/numbers')).body
+  for (const cookie of ['', a.cookie]) {
+    const open = (await call(cookie, 'GET', '/numbers')).body
+    assert.deepEqual(open.people, { all: 3, today: 3, signedIn: 3, online: 0, peak: '1-2', passkey: 0, password: 0, en: '1-2' }, 'nothing about suspensions')
+    assert.deepEqual(open.now, { here: '1-2', soon: 0, alerts: 0, plans: 0, open: 0 })
+    assert.deepEqual(open.totals, { groups: '1-2', inGroups: '1-2', devices: 0, counting: '1-2', smoked: null, wrapped: 0, board: 0, spots: 0 }, 'nothing about reports')
+  }
   assert.deepEqual(s.people, { all: 3, today: 3, signedIn: 3, online: 0, peak: 1, passkey: 0, password: 0, en: 1, suspended: 1 })
   assert.deepEqual(s.days.map((d: any) => d.n), [0, 0, 0, 0, 0, 0, 3])
   assert.deepEqual(s.now, { here: 1, soon: 0, alerts: 0, plans: 0, open: 0 })

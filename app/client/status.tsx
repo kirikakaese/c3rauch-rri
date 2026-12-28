@@ -1,6 +1,6 @@
-// How the app is doing, for everyone, and the totals for the moderators.
+// How the app is doing and its totals, for everyone, signed in or not.
 import { useEffect, useState } from 'preact/hooks'
-import type { AdminStats, Status } from '../shared/model.ts'
+import type { AdminStats, Status, Total } from '../shared/model.ts'
 import { api, useUi } from './app.ts'
 import { date, type Key, t, time } from './i18n.ts'
 import { Icon } from './icons.tsx'
@@ -40,19 +40,20 @@ export function StatusPage() {
   </>
 }
 
-export function AdminStatsPage() {
+export function NumbersPage() {
   const { run } = useUi(), [s, setS] = useState<AdminStats | null>(null)
   useEffect(() => {
-    const load = async () => setS(await api('GET', '/admin/stats'))
+    const load = async () => setS(await api('GET', '/numbers'))
     void run(load)
     const i = setInterval(() => void load().catch(() => {}), EVERY) // the first failure already said why
     return () => clearInterval(i)
   }, [])
-  if (!s) return <><Top to="/admin" title={t('as_title')} /><p>{t('loading')}</p></>
-  const sums = <T extends object>(group: T, keys: (keyof T & string)[]) => <dl class="sums">{keys.map(k =>
-    <div key={k}><dt>{t(('as_' + k) as Key)}</dt><dd>{(group[k] as number | null) ?? t('too_few')}</dd></div>)}</dl>
-  const tiles: [Key, number, boolean?][] = [['as_all', s.people.all], ['as_online', s.people.online, s.people.online > 0], ['as_signedIn', s.people.signedIn], ['as_here', s.now.here, s.now.here > 0]]
-  return <><Top to="/admin" title={t('as_title')} />
+  if (!s) return <><Top to="/" title={t('as_title')} /><p>{t('loading')}</p></>
+  // What only moderators get is simply missing for everyone else.
+  const sums = <T extends object>(group: T, keys: (keyof T & string)[]) => <dl class="sums">{keys.filter(k => k in group).map(k =>
+    <div key={k}><dt>{t(('as_' + k) as Key)}</dt><dd>{(group[k] as Total | null) ?? t('too_few')}</dd></div>)}</dl>
+  const tiles: [Key, Total, boolean?][] = [['as_all', s.people.all], ['as_online', s.people.online, !!s.people.online], ['as_signedIn', s.people.signedIn], ['as_here', s.now.here, !!s.now.here]]
+  return <><Top to="/" title={t('as_title')} />
     <ul class="tiles">{tiles.map(([k, n, on]) => <li key={k}><div class="row"><i class={on ? 'num on' : 'num'}>{n}</i><span><b>{t(k)}</b></span></div></li>)}</ul>
     <section><h2>{t('as_new')}</h2><Bars days={s.days} mark={s.days.at(-1)!.day} /></section>
     <section><h2>{t('as_people')}</h2>{sums(s.people, ['today', 'peak', 'passkey', 'password', 'en', 'suspended'])}<p class="hint">{t('as_hint')}</p></section>

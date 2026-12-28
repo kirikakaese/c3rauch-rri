@@ -11,7 +11,7 @@ import { ALERT_KEEP, type Db, type Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
 import { live } from './live.ts'
 import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
-import { adminPlaces, adminStats, board, common, flirts, members, news, places, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
+import { adminPlaces, adminStats, board, common, flirts, members, news, places, profile, publicStats, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
 
 const MIN = 60_000
 const MAX_MEMBERS = 50
@@ -77,6 +77,10 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     since, online: stream.online(), backupAt: backupAt(),
     version: db.get("SELECT version FROM notices WHERE version <> '' ORDER BY created_at DESC LIMIT 1")?.version ?? '', // also proves the database answers
   } satisfies Status))
+  api.get('/numbers', c => {
+    const all = adminStats(db, stream.online(), stream.peak())
+    return c.json(findSession(db, c)?.user.role ? all : publicStats(all))
+  })
   api.route('/', authRoutes(deps, requireUser))
   api.use('*', requireUser)
 
@@ -475,7 +479,6 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     suspended: db.all('SELECT id, handle FROM users WHERE suspended = 1 ORDER BY handle'),
   }))
   api.get('/admin/spots', c => c.json(adminPlaces(db, cfg.areas)))
-  api.get('/admin/stats', c => c.json(adminStats(db, stream.online(), stream.peak())))
   const fields = (b: Record<string, unknown>) => {
     const name = text(b.name_de, 40, 1), where = text(b.where_de, 80, 1)
     return [name, text(b.name_en, 40) || name, where, text(b.where_en, 80) || where, ...position(b)] as const
