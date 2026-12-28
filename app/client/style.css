@@ -14,7 +14,7 @@ ul{list-style:none}
 main ol,dialog ol{padding-left:1.25rem;display:grid;gap:.5rem}
 h1,h2,h3{font-family:var(--jersey);font-weight:400;overflow-wrap:anywhere}
 h1{font-size:2.75rem;line-height:.95;color:var(--key);text-transform:uppercase;margin-bottom:1rem;text-wrap:balance}
-h1:after{content:"_";content:"_"/""}
+h1:after{content:"_";content:"_"/"";animation:cursor 1.2s steps(1) infinite}
 .top .round+h1,.who h1,.splash h1{text-transform:none}
 .who h1:after,.splash h1:after{content:none}
 h2{font-size:1.625rem;line-height:1.1}
@@ -225,6 +225,9 @@ dialog[open]{animation:rise .25s var(--ease)}
 .flame{animation:light .3s var(--ease)}
 @keyframes rise{from{transform:translateY(1.5rem);opacity:0}}
 @keyframes light{from{opacity:0}}
+@keyframes cursor{50%{opacity:0}}
+.eyes circle{fill:var(--bg);animation:look 9s var(--ease) infinite}
+@keyframes look{0%,55%,100%{transform:none}59%,70%{transform:translateX(-12px)}75%,88%{transform:translateX(12px)}92%{transform:none}}
 .sheet{background:var(--bg);border:2px solid var(--key);border-bottom:0;padding:0 1rem calc(1.5rem + env(safe-area-inset-bottom));display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
 .sheet header{display:flex;justify-content:space-between;align-items:center;margin:0 -1rem;padding-left:1rem;background:var(--key);color:var(--bg)}
 .sheet header .round{color:inherit}
@@ -304,6 +307,8 @@ footer .plain:hover{background:none;text-decoration:underline}
 .news h2{margin:.25rem 0}
 .news h2 a{text-decoration:none}
 .news p{white-space:pre-line;color:var(--soft)}
+.news .fold{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.news .more{display:block;margin:-.375rem 0 -.75rem;padding-inline:0;color:var(--key)}
 .news button{margin-top:.75rem}
 .version{display:inline-flex;align-items:center;gap:.25rem;background:var(--hot);color:var(--bg);padding:.125rem .5rem .1875rem;font:400 1.25rem/1.1 var(--jersey)}
 .news .update{border:2px solid var(--hot);padding:0 1rem 1rem;margin-bottom:.75rem}
