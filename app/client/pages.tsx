@@ -7,7 +7,7 @@ import skyline from './40c3/Pattern0.svg?raw'
 import scope from './40c3/Pattern_Oscilloscope.svg?raw'
 import star from './40c3/Star.svg?raw'
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import { isDrawing } from '../shared/lighter.ts'
 import type { Alert, Answer, Board, Notice, Person, Profile, Smokes, Wrapped } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, MAX_TAGS, TAGS } from '../shared/model.ts'
@@ -283,17 +283,26 @@ export function Invite({ token }: { token: string }) {
     <button class="primary wide" onClick={() => run(async () => go('/groups/' + (await api('POST', '/invites/' + encodeURIComponent(token), {})).id, true))}>{t('join')}</button></>
 }
 
-/** Two lines, and a button for the rest if there is more. */
-function Fold({ text }: { text: string }) {
-  const ref = useRef<HTMLParagraphElement>(null), [open, setOpen] = useState(false), [long, setLong] = useState(false)
+const isSmall = (version: string) => version.split('.').length > 2
+/** Folded to the first line or two, a tap anywhere on it opens the rest. Small updates like 2.0.1 fold to their title. */
+function Post({ n, onDelete }: { n: Notice; onDelete?: () => void }) {
+  const ref = useRef<HTMLParagraphElement>(null), [open, setOpen] = useState(false), [cut, setCut] = useState(false)
+  const small = isSmall(n.version), folds = !!n.version || cut, id = useId()
   useEffect(() => {
-    if (open) return
-    const p = ref.current!, o = new ResizeObserver(() => { if (p.classList.contains('fold')) setLong(p.scrollHeight > p.clientHeight + 1) })
+    if (open || !ref.current) return
+    const p = ref.current, o = new ResizeObserver(() => { if (p.classList.contains('fold')) setCut(p.scrollHeight > p.clientHeight + 1) })
     o.observe(p)
     return () => o.disconnect()
-  }, [open, text])
-  return <><p ref={ref} class={open ? '' : 'fold'}>{text}</p>
-    {long && <button class="plain more" aria-expanded={open} onClick={() => setOpen(!open)}>{t(open ? 'news_less' : 'news_more')}</button>}</>
+  }, [open, n.body])
+  const meta = <small>{n.unread && <b>{t('news_new')} </b>}{n.team ? t('news_team') : t('news_you')}, {date(n.createdAt)}, {time(n.createdAt)}</small>
+  const toggle = folds && <button class="toggle" aria-expanded={open} aria-labelledby={id} onClick={() => setOpen(!open)}><Icon name="next" size={20} /></button>
+  return <li class={`${n.unread ? 'new' : ''}${n.version ? ' update' : ''}${small ? ' small' : ''}`}>
+    {n.version ? <header><Icon name="flame" size={16} /><b>v{n.version}</b><h2 id={id}>{n.title}</h2>{toggle}</header>
+      : <><header>{meta}{toggle}</header><h2 id={id}>{n.url ? <Link to={n.url.replace(/^\/app/, '')}>{n.title}</Link> : n.title}</h2></>}
+    {n.version && open && meta}
+    {n.body && (open || !small) && <p ref={ref} class={open ? '' : 'fold'}>{open ? n.body : n.body.replace(/\n+/g, '\n')}</p>}
+    {onDelete && (open || !folds) && <button class="danger" onClick={onDelete}>{t('news_delete')}</button>}
+  </li>
 }
 export function News() {
   const s = useState$(), { run } = useUi(), [items, setItems] = useState<Notice[] | null>(null), [tab, setTab] = useState<'news' | 'patch'>('news')
@@ -306,7 +315,7 @@ export function News() {
   }
   useEffect(() => { if (!items || s.unread) void run(load) }, [s.unread])
   // Small updates like 2.0.1 are only under patch notes.
-  const shown = items?.filter(n => tab === 'patch' ? n.version : n.version.split('.').length < 3)
+  const shown = items?.filter(n => tab === 'patch' ? n.version : !isSmall(n.version))
   return <>
     <header class="top"><Link class="round" to="/" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('news')}</h1><Art svg={post} cls="post" /></header>
     {s.me.role && <details class="card"><summary>{t('news_write')}</summary><form onSubmit={async e => {
@@ -322,12 +331,7 @@ export function News() {
       <button class="primary" disabled={busy}>{t('news_send')}</button></form></details>}
     <Choice legend={t('stats_show')} value={tab} onChange={setTab} options={[{ value: 'news', label: t('news') }, { value: 'patch', label: t('news_patch') }]} />
     {!shown ? <p>{t('loading')}</p> : !shown.length ? <p class="empty">{t('news_none')}</p>
-      : <ul class="news">{shown.map(n => <li key={n.id} class={`${n.unread ? 'new' : ''}${n.version ? ' update' : ''}`}>
-        {n.version && <b class="version"><Icon name="flame" size={14} />{t('news_update')} v{n.version}</b>}
-        <small>{n.unread && <b>{t('news_new')} </b>}{n.team ? t('news_team') : t('news_you')}, {date(n.createdAt)}, {time(n.createdAt)}</small>
-        <h2>{n.url ? <Link to={n.url.replace(/^\/app/, '')}>{n.title}</Link> : n.title}</h2>{n.body && <Fold text={n.body} />}
-        {n.team && s.me.role && <button class="danger" onClick={() => confirm(t('news_delete_confirm')) && void run(async () => { await api('DELETE', '/admin/news/' + n.id); await load() })}>{t('news_delete')}</button>}
-      </li>)}</ul>}
+      : <ul class="news">{shown.map(n => <Post key={n.id} n={n} onDelete={n.team && s.me.role ? () => { if (confirm(t('news_delete_confirm'))) void run(async () => { await api('DELETE', '/admin/news/' + n.id); await load() }) } : undefined} />)}</ul>}
     <p class="hint">{t('news_hint')}</p>
   </>
 }

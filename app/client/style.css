@@ -301,6 +301,7 @@ footer .plain:hover{background:none;text-decoration:underline}
 .top:has(.bell) .round{margin:0}
 .top:has(.bell)>span{order:1;width:100%}
 .news{margin-top:1rem}
+details.card+fieldset{margin-top:1rem}
 .news li{padding:1rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .news small{color:var(--mute)}
 .news small b{color:var(--hot)}
@@ -308,13 +309,28 @@ footer .plain:hover{background:none;text-decoration:underline}
 .news h2 a{text-decoration:none}
 .news p{white-space:pre-line;color:var(--soft)}
 .news .fold{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.news .more{display:block;margin:-.375rem 0 -.75rem;padding-inline:0;color:var(--key)}
-.news button{margin-top:.75rem}
+.news li{position:relative}
+.news header{display:flex;align-items:center;gap:.5rem}
+.news header>svg{flex:none;margin-right:-.25rem}
+.news header small{flex:1}
+.news .toggle{min-height:0;border:0;padding:0;margin:0 0 0 auto;background:none;color:inherit}
+/* The shrinking of pressed buttons would take the tap area away under the finger. */
+.news .toggle:active{transform:none}
+.news .toggle:after{content:"";position:absolute;inset:0}
+.news .toggle svg{transform:rotate(90deg)}
+.news .toggle[aria-expanded=true] svg{transform:rotate(-90deg)}
+.news h2 a,.news .danger{position:relative;z-index:1}
+.news .danger{margin-top:.75rem}
 .version{display:inline-flex;align-items:center;gap:.25rem;background:var(--hot);color:var(--bg);padding:.125rem .5rem .1875rem;font:400 1.25rem/1.1 var(--jersey)}
-.news .update{border:2px solid var(--hot);padding:0 1rem 1rem;margin-bottom:.75rem}
-.news .update .version{display:flex;margin:0 -1rem .75rem;padding:.375rem 1rem .4375rem}
-.news .update h2{color:var(--hot)}
-.news .update small{display:block;margin-top:.5rem}
+.news .update{padding:0 1rem .625rem}
+.news .update header{margin:0 -1rem;padding:.375rem 1rem .4375rem;background:var(--hot);color:var(--bg)}
+.news header>b{flex:none;font:400 1.25rem/1.1 var(--jersey)}
+.news header h2{margin:0;font-size:1.25rem;line-height:1.1;min-width:0}
+.news .update p,.news .update>small{margin-top:.5rem}
+.news .update>small{display:block}
+.news .update .fold{-webkit-line-clamp:1}
+.news .small header{padding-block:.625rem;background:none;color:var(--hot)}
+.news .small:not(:has(p)){padding-bottom:0}
 .splash{max-width:none;width:100%;height:100dvh;max-height:none;margin:0;background:var(--bg);overflow-y:auto}
 .splash>div{min-height:100%;max-width:30rem;margin:auto;padding:calc(2rem + env(safe-area-inset-top)) 1.5rem calc(1.5rem + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:1rem}
 .splash .hero{align-self:stretch}
@@ -428,7 +444,9 @@ details form{margin-top:1rem}
 .post{width:4.75rem;color:var(--key)}
 .news li{border:2px solid var(--raised);padding:1rem;margin-bottom:.75rem}
 .news .new{border-color:var(--key)}
-.news .update{border-color:var(--hot);padding-top:0}
+.news .update{border-color:var(--hot);padding:0 1rem .625rem}
+.news .small{border-color:var(--raised)}
+.news .small:not(:has(p)){padding-bottom:0}
 .news .new:not(.update){border-left-width:.75rem}
 nav a[aria-current] .badge{background:var(--bg);color:var(--key)}
 

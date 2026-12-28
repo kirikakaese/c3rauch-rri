@@ -20,7 +20,7 @@
     "- News now has two tabs: one for your notifications and big updates, one for all patch notes.",
     "- Small updates only show up under patch notes and no longer pop up when you open Kippr.",
     "- The check-in slider moved from Home into the check-in sheet, so it's one step less.",
-    "- Long posts in the news are folded to two lines. Tap Show more to read the rest.",
+    "- Posts in the news are folded. Tap one to read all of it.",
     "- The eyes on Home are watching you."
   ] }
 ]
