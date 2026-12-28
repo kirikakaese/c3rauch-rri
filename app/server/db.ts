@@ -75,6 +75,11 @@ CREATE TABLE IF NOT EXISTS notices (
   title TEXT NOT NULL, body TEXT NOT NULL, url TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER
 ) STRICT;
 CREATE INDEX IF NOT EXISTS notices_user ON notices(user_id, created_at);
+-- Changes to the areas from areas.json (same slug), approved spots (spot-1, ...) and suggestions waiting for a moderator (random slug).
+CREATE TABLE IF NOT EXISTS spots (
+  slug TEXT PRIMARY KEY, status TEXT NOT NULL, name_de TEXT NOT NULL, name_en TEXT NOT NULL, where_de TEXT NOT NULL, where_en TEXT NOT NULL,
+  x REAL NOT NULL, y REAL NOT NULL, note TEXT NOT NULL DEFAULT '', user_id TEXT REFERENCES users ON DELETE CASCADE, created_at INTEGER NOT NULL
+) STRICT;
 CREATE TABLE IF NOT EXISTS reports (
   id TEXT PRIMARY KEY, user_id TEXT REFERENCES users ON DELETE SET NULL, handle TEXT NOT NULL,
   reporter_id TEXT REFERENCES users ON DELETE CASCADE, reason TEXT NOT NULL, created_at INTEGER NOT NULL

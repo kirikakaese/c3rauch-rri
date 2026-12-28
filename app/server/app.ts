@@ -2,14 +2,14 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { randomUUID } from 'node:crypto'
 import { designText, isDrawing, parseDesign } from '../shared/lighter.ts'
-import { ALL_TAGS, ANSWERS, DURATIONS, MAX_TAGS, VISIBILITIES } from '../shared/model.ts'
+import { ALL_TAGS, ANSWERS, DURATIONS, MAP, MAX_TAGS, VISIBILITIES } from '../shared/model.ts'
 import { authRoutes, findSession, leaveGroup } from './auth.ts'
 import { Busy, token } from './crypto.ts'
 import { ALERT_KEEP, type Db, type Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
 import { live } from './live.ts'
 import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
-import { board, counts, flirts, members, news, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
+import { adminPlaces, board, common, flirts, members, news, places, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
 
 const MIN = 60_000
 const MAX_MEMBERS = 50
@@ -25,7 +25,6 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   const stream = live(db, cfg)
   const deps: Deps = { db, cfg, limit: limiter(), changed: stream.changed }
   const { limit, changed } = deps
-  const areas = new Map(cfg.areas.map(a => [a.slug, a]))
   const app = new Hono<Env>().basePath('/app')
   const api = new Hono<Env>()
 
@@ -63,7 +62,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.use('*', requireUser)
 
   const area = (v: unknown) => {
-    const a = typeof v === 'string' ? areas.get(v) : undefined
+    const a = places(db, cfg.areas).find(p => p.slug === v && !p.hidden)
     if (!a) throw new Fail(400, 'bad_area')
     return a
   }
@@ -81,7 +80,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   const reachable = (viewer: string, id: string) => db.get(`SELECT 1 FROM users u WHERE ${REACHABLE} AND u.id = ?`, viewer, viewer, id)
   const ok = (c: Ctx) => { changed(); return c.json({ ok: true }) }
 
-  api.get('/state', c => c.json({ now: Date.now(), state: state(db, c.get('user'), counts(db, [...areas.keys()]), cfg.admins) }))
+  api.get('/state', c => c.json({ now: Date.now(), state: state(db, c.get('user'), common(db, cfg.areas), cfg.admins) }))
   api.get('/stream', stream.handle)
 
   api.put('/me', async c => {
@@ -316,7 +315,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   const coming = (plan: Row) => db.all(`SELECT u.id FROM alert_answers x JOIN users u ON u.id = x.user_id
     WHERE ${REACHABLE} AND x.alert_id = ? AND x.answer = 'coming'`, plan.sender_id, plan.sender_id, plan.id).map(r => r.id as string)
   const meet = (plan: Row, title: (en: boolean) => string) => (r: Row): Message => {
-    const en = r.lang === 'en', a = areas.get(plan.area)
+    const en = r.lang === 'en', a = places(db, cfg.areas).find(p => p.slug === plan.area)
     const when = new Date(plan.starts_at).toLocaleString(en ? 'en-GB' : 'de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })
     return { title: title(en), body: [when, a && (en ? a.name_en : a.name_de)].filter(Boolean).join(', '), url: '/app/alert', tag: 'plan-' + plan.id }
   }
@@ -397,6 +396,25 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return c.json({ ok: true })
   })
 
+  // Smoking spots: anyone suggests, moderators decide.
+  const position = (b: Record<string, unknown>) => {
+    const inside = (v: unknown, min: number, size: number) => typeof v === 'number' && v >= min && v <= min + size
+    if (!inside(b.x, MAP.x, MAP.w) || !inside(b.y, MAP.top - MAP.y - MAP.h, MAP.h)) throw new Fail(400, 'no_place')
+    return [b.x as number, b.y as number] as const
+  }
+  const WEEK = 7 * 1440 * MIN
+  api.post('/spots', async c => {
+    const b = await body(c), u = c.get('user'), at = position(b), name = text(b.name, 40, 1), where = text(b.where, 80, 3), note = text(b.note, 300, 3)
+    if (db.get('SELECT count(*) n FROM spots WHERE user_id = ?', u.id)!.n >= 3) throw new Fail(409, 'too_many_spots')
+    limit('spot:' + u.id, 10, 60)
+    db.run("INSERT INTO spots VALUES (?,'pending',?,?,?,?,?,?,?,?,?)", randomUUID(), name, name, where, where, ...at, note, u.id, Date.now())
+    const mods = db.all('SELECT id, handle FROM users WHERE suspended = 0').filter(m => m.id !== u.id && cfg.admins.has(m.handle.toLowerCase())).map(m => m.id as string)
+    notify(null, mods, r => ({
+      title: r.lang === 'en' ? 'New smoking spot to check' : 'Neuer Raucherplatz zum Prüfen', body: `${u.handle}: ${name}, ${where}`, url: '/app/admin/map', tag: 'spots',
+    }), WEEK)
+    return ok(c)
+  })
+
   api.use('/admin/*', async (c, next) => {
     if (!cfg.admins.has(c.get('user').handle.toLowerCase())) throw new Fail(404, 'gone')
     await next()
@@ -406,6 +424,59 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       FROM reports r LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users x ON x.id = r.reporter_id ORDER BY r.created_at DESC LIMIT 200`),
     suspended: db.all('SELECT id, handle FROM users WHERE suspended = 1 ORDER BY handle'),
   }))
+  api.get('/admin/spots', c => c.json(adminPlaces(db, cfg.areas)))
+  const fields = (b: Record<string, unknown>) => {
+    const name = text(b.name_de, 40, 1), where = text(b.where_de, 80, 1)
+    return [name, text(b.name_en, 40) || name, where, text(b.where_en, 80) || where, ...position(b)] as const
+  }
+  // Numbers are never used twice, so an old QR code cannot lead to a different spot.
+  const nextSpot = () => 'spot-' + db.get("SELECT coalesce(max(CAST(substr(slug, 6) AS INTEGER)), 0) + 1 AS n FROM spots WHERE slug LIKE 'spot-%'")!.n
+  api.post('/admin/spots', async c => {
+    db.run("INSERT INTO spots VALUES (?,'live',?,?,?,?,?,?,'',NULL,?)", nextSpot(), ...fields(await body(c)), Date.now())
+    return ok(c)
+  })
+  api.put('/admin/spots/:slug', async c => {
+    const b = await body(c), f = fields(b), status = oneOf(b.status, ['live', 'hidden']), slug = c.req.param('slug')
+    const old = db.get('SELECT * FROM spots WHERE slug = ?', slug)
+    if (!old && !cfg.areas.some(a => a.slug === slug)) throw new Fail(404, 'gone')
+    if (old?.status === 'pending') {
+      if (status !== 'live') throw new Fail(400, 'bad_request')
+      // Who suggested it is forgotten once it is decided.
+      db.run("UPDATE spots SET slug = ?, status = 'live', name_de = ?, name_en = ?, where_de = ?, where_en = ?, x = ?, y = ?, note = '', user_id = NULL WHERE slug = ?", nextSpot(), ...f, slug)
+      notify(null, [old.user_id], r => ({
+        title: r.lang === 'en' ? 'Your smoking spot is on the map' : 'Dein Raucherplatz ist auf der Karte',
+        body: r.lang === 'en' ? `${f[1]}, ${f[3]}. Thanks!` : `${f[0]}, ${f[2]}. Danke!`, url: '/app/areas', tag: 'spot-' + slug,
+      }), WEEK)
+      return ok(c)
+    }
+    if (status === 'hidden' && !places(db, cfg.areas).some(p => !p.hidden && p.slug !== slug)) throw new Fail(409, 'last_area')
+    if (status === 'hidden') {
+      // Nobody may be sent to a closed spot, so its check-ins, alerts and meetups end with it. Announced first, while the name still shows.
+      for (const plan of db.all('SELECT * FROM alerts WHERE area = ? AND planned AND starts_at > ?', slug, Date.now()))
+        notify(null, [plan.sender_id, ...coming(plan)], meet(plan, en => en ? 'Meetup cancelled: spot closed' : 'Treffen fällt aus: Platz geschlossen'))
+      db.run('DELETE FROM alerts WHERE area = ?', slug)
+      db.run('DELETE FROM checkins WHERE area = ?', slug)
+    }
+    db.run(`INSERT INTO spots VALUES (?,?,?,?,?,?,?,?,'',NULL,?) ON CONFLICT DO UPDATE SET status = excluded.status, name_de = excluded.name_de,
+      name_en = excluded.name_en, where_de = excluded.where_de, where_en = excluded.where_en, x = excluded.x, y = excluded.y`, slug, status, ...f, Date.now())
+    return ok(c)
+  })
+  api.post('/admin/spots/:slug/reject', async c => {
+    const reason = text((await body(c)).reason, 200), slug = c.req.param('slug'), old = db.get("SELECT * FROM spots WHERE slug = ? AND status = 'pending'", slug)
+    if (!old) throw new Fail(404, 'gone')
+    db.run('DELETE FROM spots WHERE slug = ?', slug)
+    notify(null, [old.user_id], r => ({
+      title: r.lang === 'en' ? 'Your smoking spot was not added' : 'Dein Raucherplatz wurde nicht übernommen',
+      body: [old.name_de, reason].filter(Boolean).join(': '), url: '/app/areas', tag: 'spot-' + slug,
+    }), WEEK)
+    return ok(c)
+  })
+  /** Puts an official area back to what c3nav says. */
+  api.delete('/admin/spots/:slug', c => {
+    if (!cfg.areas.some(a => a.slug === c.req.param('slug'))) throw new Fail(404, 'gone')
+    db.run('DELETE FROM spots WHERE slug = ?', c.req.param('slug'))
+    return ok(c)
+  })
   api.delete('/admin/reports/:id', c => {
     db.run('DELETE FROM reports WHERE id = ?', c.req.param('id'))
     return c.json({ ok: true })
@@ -434,7 +505,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       db.run('UPDATE users SET lighter = ? WHERE id = ?', designText({ ...d, art: 'plain' }), id)
       notify(null, [id], r => r.lang === 'en'
         ? { title: 'Your drawing was removed', body: 'The moderators removed the drawing on your lighter. Colours and account stay.', url: '/app/me/lighter', tag: 'moderation' }
-        : { title: 'Dein Bild wurde entfernt', body: 'Die Moderation hat das Bild auf deinem Feuerzeug entfernt. Farben und Konto bleiben.', url: '/app/me/lighter', tag: 'moderation' }, 7 * 1440 * MIN)
+        : { title: 'Dein Bild wurde entfernt', body: 'Die Moderation hat das Bild auf deinem Feuerzeug entfernt. Farben und Konto bleiben.', url: '/app/me/lighter', tag: 'moderation' }, WEEK)
     }
     return ok(c)
   })

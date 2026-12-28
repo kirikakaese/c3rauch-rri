@@ -20,6 +20,14 @@ export type Area = {
   slug: string; name_de: string; name_en: string; where_de: string; where_en: string
   level: number; c3nav_id: number; c3nav_url: string; x: number; y: number; source: string
 }
+/** The whole venue on the map, in c3nav coordinates. SVG y points down, c3nav y up: svg = top - y. */
+export const MAP = { x: 90, y: 130, w: 650, h: 310, top: 560 }
+/** An area as people see it: from areas.json, possibly changed by the moderators, or a spot they approved. */
+export type Place = Pick<Area, 'slug' | 'name_de' | 'name_en' | 'where_de' | 'where_en' | 'x' | 'y' | 'c3nav_url'> & {
+  /** Named by people, not by c3nav. */ own?: boolean
+  /** Taken off the map. Still listed, so that old meetups and totals keep a name. */ hidden?: boolean
+}
+export type AdminPlace = Place & { status: 'live' | 'hidden' | 'pending'; note: string; handle: string | null; createdAt: number; changed: boolean }
 export type Profile = {
   id: string; handle: string; pronouns: string; bio: string; dect: string; tags: string[]
   /** Own lighter design, or empty for the one generated from the nickname. */
@@ -52,7 +60,7 @@ export type Board = { on: boolean; meets: Ranked[]; smokes: Ranked[] }
 /** `team` marks a post from the moderators to everyone. */
 export type Notice = { id: string; team: boolean; title: string; body: string; url: string; createdAt: number; unread: boolean }
 export type State = {
-  unread: number; nearby: Alert[]
+  unread: number; nearby: Alert[]; areas: Place[]
   me: Me; checkin: Checkin | null
   /** 0, "1-2" for small counts so nobody is exposed, or the exact number. */
   counts: Record<string, number | '1-2'>

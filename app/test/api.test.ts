@@ -436,3 +436,56 @@ test('open meetups: joinable by anyone, without names or the group; counted; lea
   await a.do('PUT', '/me/wrapped', { on: false })
   assert.deepEqual((await c.do('GET', '/board')).body.smokes.map((x: any) => x.handle), ['b'], 'turning counting off leaves the board')
 })
+
+test('smoking spots: suggest, approve, reject, edit and hide', async () => {
+  const { user, group, here, pushed } = setup(['boss']), boss = user('boss'), a = user('a'), b = user('b')
+  const spot = { name: 'Hof', where: 'Hinter Halle B7', note: 'Aschenbecher steht da', x: 300.5, y: 250 }
+  for (const bad of [{ ...spot, name: '' }, { ...spot, note: '' }, { ...spot, x: 0 }, { ...spot, y: '250' }, { ...spot, x: null }, { ...spot, y: 9999 }])
+    assert.equal((await a.do('POST', '/spots', bad)).status, 400)
+  for (const [m, p] of [['GET', ''], ['POST', ''], ['PUT', '/' + A], ['DELETE', '/' + A], ['POST', '/x/reject']] as const)
+    assert.equal((await a.do(m, '/admin/spots' + p, m === 'GET' ? undefined : {})).status, 404, 'moderators only')
+  const news = async (u: typeof a) => (await u.do('GET', '/news')).body.map((n: any) => n.title)
+  for (let i = 0; i < 3; i++) assert.equal((await a.do('POST', '/spots', spot)).status, 200)
+  assert.equal((await a.do('POST', '/spots', spot)).body.error, 'too_many_spots')
+  assert.deepEqual(pushed[0], [boss.id])
+  assert.equal((await news(boss)).filter((t: string) => t === 'Neuer Raucherplatz zum Prüfen').length, 3)
+  assert.ok(!JSON.stringify(await b.state()).includes('Hof'), 'not public before approval')
+  const list = async () => (await boss.do('GET', '/admin/spots')).body as any[]
+  const [one, two] = (await list()).filter(s => s.status === 'pending')
+  assert.deepEqual([one.handle, one.note], ['a', spot.note])
+  assert.equal((await b.do('POST', '/checkin', { area: one.slug, kind: 'here', minutes: 20, visibility: 'all' })).status, 400, 'no check-in before approval')
+
+  const edit = { name_de: 'Innenhof', name_en: 'Courtyard', where_de: 'Hinter B7', where_en: '', x: 301, y: 250, status: 'live' }
+  assert.equal((await boss.do('PUT', '/admin/spots/' + one.slug, edit)).status, 200)
+  assert.equal((await boss.do('PUT', '/admin/spots/' + one.slug, edit)).status, 404, 'decided once')
+  const seen = (await b.state()).areas.find(p => p.slug === 'spot-1')!
+  assert.deepEqual([seen.name_en, seen.where_en, seen.c3nav_url], ['Courtyard', 'Hinter B7', 'https://40c3.c3nav.de/l/c:0:301:250/'])
+  assert.ok(!('handle' in seen) && !('note' in seen))
+  await boss.do('POST', `/admin/spots/${two.slug}/reject`, { reason: 'Notausgang' })
+  assert.deepEqual((await a.do('GET', '/news')).body.map((n: any) => [n.title, n.body]).sort(), [
+    ['Dein Raucherplatz ist auf der Karte', 'Innenhof, Hinter B7. Danke!'], ['Dein Raucherplatz wurde nicht übernommen', 'Hof: Notausgang']])
+  assert.equal((await list()).find(s => s.slug === 'spot-1').handle, null, 'the name is forgotten')
+
+  // Closing a spot ends everything that would send people there.
+  const g = await group(a, b)
+  await here(b, 'all', 'spot-1')
+  assert.equal((await a.state()).counts['spot-1'], '1-2')
+  await a.do('POST', `/groups/${g.id}/plan`, { area: 'spot-1', at: Date.now() + 3600_000, open: false })
+  await b.do('PUT', `/alerts/${(await b.state()).alerts[0]!.id}/answer`, { answer: 'coming' })
+  assert.equal((await boss.do('PUT', '/admin/spots/spot-1', { ...edit, status: 'hidden' })).status, 200)
+  const after = await b.state()
+  assert.deepEqual([after.checkin, after.alerts, after.areas.find(p => p.slug === 'spot-1')!.hidden, 'spot-1' in after.counts], [null, [], true, false])
+  assert.ok((await news(b)).includes('Treffen fällt aus: Platz geschlossen'))
+  assert.equal((await here(b, 'all', 'spot-1')).status, 400)
+  await boss.do('POST', '/admin/spots', { ...edit, status: undefined })
+  assert.ok((await b.state()).areas.some(p => p.slug === 'spot-2'), 'a number is not used twice')
+
+  // Official areas can be changed, hidden and put back.
+  await boss.do('PUT', '/admin/spots/' + A, { ...edit, name_de: 'Umgezogen' })
+  assert.deepEqual((await b.state()).areas.filter(p => p.slug === A).map(p => [p.name_de, p.x]), [['Umgezogen', 301]])
+  await boss.do('DELETE', '/admin/spots/' + A)
+  assert.equal((await b.state()).areas.find(p => p.slug === A)!.x, areas[0].x)
+  assert.equal((await boss.do('DELETE', '/admin/spots/spot-2')).status, 404)
+  for (const s of (await list()).filter(s => s.status === 'live').slice(1)) assert.equal((await boss.do('PUT', '/admin/spots/' + s.slug, { ...edit, status: 'hidden' })).status, 200)
+  assert.equal((await boss.do('PUT', '/admin/spots/' + A, { ...edit, status: 'hidden' })).body.error, 'last_area')
+})

@@ -1,5 +1,5 @@
 // Everything one person may see about others is decided here, for the API and the live stream alike.
-import type { Alert, Board, Me, Meets, Notice, Person, Profile, Ranked, Smokes, State, Wrapped } from '../shared/model.ts'
+import type { AdminPlace, Alert, Area, Board, Me, Meets, Notice, Person, Place, Profile, Ranked, Smokes, State, Wrapped } from '../shared/model.ts'
 import { EVENT_DAYS } from '../shared/model.ts'
 import type { Db, Row } from './db.ts'
 
@@ -36,8 +36,37 @@ export function members(db: Db, viewer: Row, groupId: string) {
   ).map(r => ({ ...profile(r, flirts(viewer)), owner: !!r.owner }))
 }
 
-export function counts(db: Db, areas: string[], now = Date.now()) {
-  const out: State['counts'] = Object.fromEntries(areas.map(a => [a, 0]))
+/** Every place on the map, hidden ones included: areas.json, with what the moderators changed or added on top. */
+export function places(db: Db, base: Area[]): Place[] {
+  const rows = new Map(db.all("SELECT * FROM spots WHERE status <> 'pending' ORDER BY length(slug), slug").map(r => [r.slug as string, r]))
+  const own = (r: Row, a?: Area): Place => ({
+    slug: r.slug, name_de: r.name_de, name_en: r.name_en, where_de: r.where_de, where_en: r.where_en, x: r.x, y: r.y,
+    c3nav_url: a && a.x === r.x && a.y === r.y ? a.c3nav_url : `https://40c3.c3nav.de/l/c:0:${r.x}:${r.y}/`, own: true, ...(r.status === 'hidden' && { hidden: true }),
+  })
+  return [
+    ...base.map(a => rows.has(a.slug) ? own(rows.get(a.slug)!, a)
+      : { slug: a.slug, name_de: a.name_de, name_en: a.name_en, where_de: a.where_de, where_en: a.where_en, x: a.x, y: a.y, c3nav_url: a.c3nav_url }),
+    ...[...rows.values()].filter(r => r.slug.startsWith('spot-')).map(r => own(r)),
+  ]
+}
+/** Everything the editor needs. Only for moderators: it names who suggested a spot. */
+export function adminPlaces(db: Db, base: Area[]): AdminPlace[] {
+  const changed = new Set(db.all('SELECT slug FROM spots').map(r => r.slug as string))
+  return [
+    ...db.all("SELECT s.*, u.handle FROM spots s JOIN users u ON u.id = s.user_id WHERE s.status = 'pending' ORDER BY s.created_at").map((r): AdminPlace => ({
+      slug: r.slug, name_de: r.name_de, name_en: r.name_en, where_de: r.where_de, where_en: r.where_en, x: r.x, y: r.y, c3nav_url: '', own: true,
+      status: 'pending', note: r.note, handle: r.handle, createdAt: r.created_at, changed: false })),
+    ...places(db, base).map((p): AdminPlace => ({ ...p, status: p.hidden ? 'hidden' : 'live', note: '', handle: null, createdAt: 0, changed: !p.slug.startsWith('spot-') && changed.has(p.slug) })),
+  ]
+}
+/** The part of the state that is the same for everyone. */
+export const common = (db: Db, base: Area[]) => {
+  const areas = places(db, base)
+  return { areas, counts: counts(db, areas.filter(a => !a.hidden).map(a => a.slug)) }
+}
+
+function counts(db: Db, slugs: string[], now = Date.now()) {
+  const out: State['counts'] = Object.fromEntries(slugs.map(a => [a, 0]))
   for (const r of db.all(
     `SELECT c.area, count(*) n FROM checkins c JOIN users u ON u.id = c.user_id
      WHERE c.kind = 'here' AND c.expires_at > ? AND u.suspended = 0 GROUP BY c.area`, now))
@@ -112,7 +141,7 @@ export const news = (db: Db, me: Row, now = Date.now()): Notice[] => db.all(
 ).map(n => ({ id: n.id, team: !n.user_id, title: n.title, body: n.body, url: n.url, createdAt: n.created_at,
   unread: n.created_at > seenUntil(me) }))
 
-export function state(db: Db, me: Row, shared: State['counts'], admins: Set<string>): State {
+export function state(db: Db, me: Row, shared: ReturnType<typeof common>, admins: Set<string>): State {
   const now = Date.now(), v = me.id as string, f = flirts(me)
   const mine = new Set(JSON.parse(me.tags) as string[])
   const own = db.get('SELECT * FROM checkins WHERE user_id = ? AND expires_at > ?', v, now)
@@ -161,7 +190,7 @@ export function state(db: Db, me: Row, shared: State['counts'], admins: Set<stri
     unread: unread(db, me, now),
     me: toMe(me, admins),
     checkin: own ? { id: own.id, area: own.area, kind: own.kind, visibility: own.visibility, expiresAt: own.expires_at } : null,
-    counts: shared, people, alerts, nearby,
+    ...shared, people, alerts, nearby,
     pings: own ? db.all(
       `SELECT ${FIELDS} FROM pings p JOIN users u ON u.id = p.from_id WHERE ${REACHABLE} AND p.checkin_id = ? ORDER BY p.rowid`,
       v, v, own.id).map(r => profile(r, f)) : [],

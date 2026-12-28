@@ -76,13 +76,13 @@ The home screen: a grid of people who are checked in and visible to you, with ha
 
 ### Pages
 
-Right now (home), Areas, Alert, Groups, Stats (own cigarettes per day, tapped by hand, stored as a number per day; sums of everyone only from 3 people; an opt-in Wrapped opens on 30 December 18:00 with totals per area, alerts and "Coming!", never times; meetup totals; an opt-in leaderboard by meetups or cigarettes), Me, plus sign-up, sign-in, public invite and QR landing pages, admin, and a short "what we store" page. Bottom navigation on phones. German and English, chosen from the browser and changeable. A footer link to the institute's Impressum and Datenschutz.
+Right now (home), Areas, Alert, Groups, Stats (own cigarettes per day, tapped by hand, stored as a number per day; sums of everyone only from 3 people; an opt-in Wrapped opens on 30 December 18:00 with totals per area, alerts and "Coming!", never times; meetup totals; an opt-in leaderboard by meetups or cigarettes), Me, plus sign-up, sign-in, public invite and QR landing pages, admin, and a short "what we store" page. Bottom navigation on phones; on laptops a side menu, wider pages, and the map next to its list. German and English, chosen from the browser and changeable. A footer link to the institute's Impressum and Datenschutz.
 
 ## Venue map
 
 40C3 uses c3nav at `https://40c3.c3nav.de`. The venue is the **Hamburg Messe**, so never reuse data from CCH-era maps.
 
-`areas.json` is the single source of areas. Each entry: `slug`, `name_de`, `name_en`, `where_en`, `level`, `c3nav_id`, `c3nav_url`, and `x`/`y` in c3nav coordinates. Every area must come from c3nav or from official event information, with the source noted. **Never invent an area**: directing people to smoke where it is forbidden is the worst bug this app can have.
+`areas.json` is the source of official areas. On top of it, anyone signed in may suggest a spot (position on the map, name, where, and how they know smoking is allowed there). Moderators get a message in their news feed and approve or reject; the person gets the answer in theirs, and their name is then removed from the spot. Moderators have a map editor to add, move, rename, hide and restore every spot. Approved spots are marked "S" so that they stay distinguishable from official ones. Hiding a spot ends its check-ins, alerts and meetups. Each entry: `slug`, `name_de`, `name_en`, `where_en`, `level`, `c3nav_id`, `c3nav_url`, and `x`/`y` in c3nav coordinates. Every area in this file must come from c3nav or from official event information, with the source noted. **Never invent an area**: directing people to smoke where it is forbidden is the worst bug this app can have.
 
 The seven areas in `areas.json` were read from the live map on 27 December 2026 and are ready to use. Facts about the API, checked the same day:
 
@@ -148,6 +148,7 @@ Automated:
 - Alert reaches unmuted members only, and the 5-minute limit holds under parallel requests
 - Non-members cannot read or alert a group; expired and revoked invites fail
 - `areas.json` entries all have a source and unique slugs
+- A suggested spot is invisible until approved, and only moderators can change the map
 
 One Playwright run with two phones: A and B sign up with virtual passkeys, B joins A's group by link, A sends an alert, B answers "Coming", A sees it, both check in, both disappear after expiry.
 

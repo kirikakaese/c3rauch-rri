@@ -1,19 +1,17 @@
 import { streamSSE } from 'hono/streaming'
 import type { SSEStreamingApi } from 'hono/streaming'
-import type { State } from '../shared/model.ts'
 import type { Db } from './db.ts'
 import type { Config, Ctx } from './http.ts'
-import { counts, state } from './view.ts'
+import { common, state } from './view.ts'
 
 type Conn = { userId: string; sessionId: string; stream: SSEStreamingApi; last: string; busy: boolean; close: () => void }
 
 /** Pushes each person their own state, computed by the same code as the API, and only when it changed. */
 export function live(db: Db, cfg: Config) {
   const conns = new Set<Conn>()
-  const slugs = cfg.areas.map(a => a.slug)
   let dirty = false, working = false
 
-  const update = (c: Conn, shared: State['counts']) => {
+  const update = (c: Conn, shared: ReturnType<typeof common>) => {
     const user = db.get(
       'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.suspended = 0', c.sessionId, Date.now())
     if (!user) return c.close()
@@ -30,7 +28,7 @@ export function live(db: Db, cfg: Config) {
     working = true
     dirty = false
     try {
-      const shared = counts(db, slugs)
+      const shared = common(db, cfg.areas)
       let i = 0
       for (const c of [...conns]) {
         update(c, shared)
@@ -60,7 +58,7 @@ export function live(db: Db, cfg: Config) {
         if (same.length >= 5) same[0]!.close()
         conns.add(conn)
         stream.onAbort(conn.close)
-        update(conn, counts(db, slugs))
+        update(conn, common(db, cfg.areas))
       }))
     },
   }

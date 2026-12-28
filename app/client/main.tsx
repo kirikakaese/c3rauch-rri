@@ -5,6 +5,7 @@ import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
 import { LighterForm } from './designer.tsx'
 import { errorText, type Key, lang, setLang, t } from './i18n.ts'
 import { Admin, AlertPage, AreaLanding, Areas, Group, Groups, Invite, MePage, News, Now, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
+import { MapEditor } from './spots.tsx'
 import * as push from './push.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { Defs, Link } from './ui.tsx'
@@ -68,6 +69,7 @@ function App() {
     if (path === '/me/lighter') return <LighterForm />
     if (path === '/me/security') return <Security />
     if (path === '/admin' && live.state.me.isAdmin) return <Admin />
+    if (path === '/admin/map' && live.state.me.isAdmin) return <MapEditor />
     return <><h1>{t('not_found')}</h1><Link to="/">{t('now')}</Link></>
   }
   const waiting = live.state?.alerts.filter(a => !a.mine && !a.myAnswer).length ?? 0

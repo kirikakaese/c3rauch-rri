@@ -7,6 +7,7 @@ import { areaName, areaWhere, date, type Key, lang, setLang, t, time, weekday, w
 import { Icon } from './icons.tsx'
 import { num, VenueMap } from './map.tsx'
 import * as push from './push.ts'
+import { SuggestDialog } from './spots.tsx'
 import { AreaSelect, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Lighter, Link, placeOf, ProfileDialog, Qr, Row, Tags, useStored } from './ui.tsx'
 
 const useState$ = () => useLive().state!
@@ -92,7 +93,7 @@ export function Now() {
 }
 
 export function Areas() {
-  const { counts } = useState$(), [open, setOpen] = useState('')
+  const { counts, me } = useState$(), [open, setOpen] = useState(''), [suggesting, setSuggesting] = useState(false)
   const order = [...areas].sort((a, b) => (counts[b.slug] === '1-2' ? 1 : Number(counts[b.slug])) - (counts[a.slug] === '1-2' ? 1 : Number(counts[a.slug])))
   return <>
     <div class="venue"><VenueMap selected={open} counts={counts} onPick={setOpen} /></div>
@@ -103,12 +104,15 @@ export function Areas() {
         <span><b>{areaName(a)}</b><small>{areaWhere(a)}</small></span><em>{counts[a.slug] ? t('people_here', { n: counts[a.slug]! }) : t('nobody_here')}</em></button>
       <a class="round" href={a.c3nav_url} target="_blank" rel="noreferrer" aria-label={`${t('route')}: ${areaName(a)}`}><Icon name="route" /></a>
     </li>)}</ul>
+    <div class="stack"><button onClick={() => setSuggesting(true)}><Icon name="pin" />{t('spot_new')}</button>
+      {me.isAdmin && <Link class="button" to="/admin/map"><Icon name="map" />{t('ed_title')}</Link>}</div>
+    {suggesting && <SuggestDialog onClose={() => setSuggesting(false)} />}
     {open && <CheckinDialog key={open} kind="here" area={open} onClose={() => setOpen('')} />}
   </>
 }
 
 export function AreaLanding({ slug }: { slug: string }) {
-  if (!areaBySlug(slug)) return <><h1>{t('unknown_area')}</h1><Link to="/areas">{t('areas_title')}</Link></>
+  if (!areas.some(a => a.slug === slug)) return <><h1>{t('unknown_area')}</h1><Link to="/areas">{t('areas_title')}</Link></>
   return <><h1>{t('qr_title')}</h1><CheckinForm area={slug} kind="here" onDone={() => go('/', true)} /></>
 }
 
@@ -426,6 +430,7 @@ export function Admin() {
   const act = (method: string, path: string, json?: unknown) => run(async () => { await api(method, '/admin' + path, json); await load() })
   if (!d) return <p>{t('loading')}</p>
   return <><h1>{t('admin')}</h1>
+    <ul class="rows"><Row icon="map" label={t('ed_title')} value={t('ed_row')} to="/admin/map" /></ul>
     {!d.reports.length && <p class="empty">{t('admin_none')}</p>}
     <ul class="list">{d.reports.map(r => <li>{r.userId && <Lighter of={r} />}<div><h2>{r.handle}</h2><p>{r.reason}</p>{r.bio && <p class="muted">{t('bio')}: {r.bio}</p>}
       <p class="muted">{date(r.createdAt)} {time(r.createdAt)}{r.reporter && ', ' + t('reported_by', { who: r.reporter })}{!r.userId && ', ' + t('account_gone')}</p></div>

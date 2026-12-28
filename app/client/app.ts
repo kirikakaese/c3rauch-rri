@@ -2,11 +2,12 @@
 import { startAuthentication } from '@simplewebauthn/browser'
 import { createContext } from 'preact'
 import { useContext, useEffect, useState } from 'preact/hooks'
-import areasJson from '../../areas.json' with { type: 'json' }
-import type { Area, State } from '../shared/model.ts'
+import type { Place, State } from '../shared/model.ts'
 
-export const areas = areasJson as Area[]
-export const areaBySlug = (slug: string) => areas.find(a => a.slug === slug)
+// Set with every state, before anything that needs them renders. Hidden places keep their names but cannot be picked.
+let places: Place[] = []
+export let areas: Place[] = []
+export const areaBySlug = (slug: string) => places.find(a => a.slug === slug)
 
 export class ApiError extends Error {}
 export async function api<T = any>(method: string, path: string, json?: unknown): Promise<T> {
@@ -31,7 +32,7 @@ let current: Live = { state: null, ready: false, online: true }
 let clockOffset = 0
 const listeners = new Set<() => void>()
 const set = (next: Partial<Live>) => { current = { ...current, ...next }; listeners.forEach(f => f()) }
-const receive = (m: { now: number; state: State }) => { clockOffset = m.now - Date.now(); set({ state: m.state, ready: true, online: true }) }
+const receive = (m: { now: number; state: State }) => { clockOffset = m.now - Date.now(); places = m.state.areas; areas = places.filter(a => !a.hidden); set({ state: m.state, ready: true, online: true }) }
 
 let source: EventSource | null = null
 export async function refresh() {

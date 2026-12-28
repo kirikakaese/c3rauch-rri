@@ -271,3 +271,44 @@ details form{margin-top:1rem}
 .board em{font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
 .rows+section{margin-top:1rem}
 .board+.hint{margin-top:1rem}
+.mapbox.tall{height:auto;aspect-ratio:366/260;margin-bottom:.75rem}
+.mapbox.place{position:relative;height:auto;aspect-ratio:650/310}
+.tall+.hint{margin-bottom:1rem}
+.place .map{touch-action:none;cursor:crosshair}
+.place .pin{cursor:inherit;opacity:.7}
+.place .pin.sel{opacity:1}
+.place .round{position:absolute;right:.5rem;bottom:.5rem;background:var(--raised);color:var(--text)}
+.place+.hint{margin-top:.5rem}
+.pin.off{opacity:.4}
+.pin .ring{fill:#ff7a3d55;stroke:var(--accent);stroke-width:1}
+.map:focus-visible{outline-offset:-2px;border-radius:1rem}
+.reject{margin-top:1.25rem}
+
+/* Laptops: menu on the left, wider pages, the map next to its list. */
+@media(min-width:64rem){
+#root{max-width:44rem;padding-bottom:3rem}
+#root:has(nav){margin:0 0 0 15rem;max-width:none;padding:0 2.5rem 3rem}
+#root:has(nav)>*{max-width:44rem;margin-inline:auto}
+#root:has(nav)>main:is(:has(>.grid),:has(>.venue),:has(>.tall)){max-width:72rem}
+main{padding-top:2rem}
+#root>nav{inset:0 auto 0 0;width:15rem;max-width:none;margin:0;flex-direction:column;justify-content:flex-start;gap:.25rem;padding:2rem .75rem;border-top:0;border-right:1px solid var(--line)}
+nav a{flex:none;max-width:none;min-height:3rem;flex-direction:row;justify-content:flex-start;gap:.875rem;padding:0 1rem;font-size:1rem}
+nav a:hover{background:var(--line)}
+nav a[aria-current]{background:var(--raised)}
+nav .badge{position:static;margin-left:auto}
+#root>.toasts{max-width:none;margin:0;bottom:1.5rem;padding-left:16rem}
+.grid{grid-template-columns:repeat(auto-fill,minmax(10rem,1fr))}
+.chips.scroll{flex-wrap:wrap;margin-inline:0;padding-inline:0}
+main:has(>.venue),main:has(>.tall){display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:2.5rem;align-items:start}
+main:has(>.venue){grid-template-rows:auto auto auto 1fr}
+main:has(>.tall){grid-template-rows:repeat(6,auto) 1fr}
+main:has(>.venue)>*,main:has(>.tall)>*{grid-column:2}
+main:has(>.tall)>.top{grid-column:1/-1}
+main>.venue,main>.tall{grid-column:1;grid-row:1/span 4;position:sticky;top:2rem;width:100%;max-height:none;margin:0;border-radius:1.25rem}
+main>.tall{grid-row:2/span 6}
+dialog:has(.place){max-width:60rem}
+.welcome{background:radial-gradient(20rem 22rem at 47% 22rem,#59381d,transparent)}
+form:has(>div>.place){grid-template-columns:minmax(0,3fr) minmax(0,2fr);grid-template-rows:repeat(7,auto) 1fr;column-gap:1.5rem}
+form:has(>div>.place)>*{grid-column:2}
+form>div:has(>.place){grid-column:1;grid-row:1/span 8}
+}
