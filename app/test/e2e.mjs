@@ -205,6 +205,7 @@ try {
     near(await pin(3), { x: x + 40, y: y + 40 }, 'one finger moves the zoomed map')
     assert.equal(await a.page.getByRole('dialog').count(), 0, 'dragging picks nothing')
     await a.shot('areas-zoomed')
+    await a.page.waitForTimeout(700) // the browser takes a touch right after a quick drag as stopping the drag, not as a tap
     await a.page.touchscreen.tap(x + 40, y + 40)
     await a.page.getByRole('dialog').waitFor()
     await a.page.keyboard.press('Escape')

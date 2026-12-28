@@ -5,6 +5,8 @@ import type { Db, Row } from './db.ts'
 export type Config = {
   origin: string; key: Buffer; admins: Set<string>; areas: Area[]; trustProxy: boolean; wrappedAt: number
   vapid: { publicKey: string; privateKey: string }
+  /** Where the nightly backups are, for the status page. */
+  backups?: string
 }
 export type Env = { Variables: { user: Row; session: Row }; Bindings: { incoming?: { socket: { remoteAddress?: string } } } }
 export type Ctx = Context<Env>

@@ -30,6 +30,7 @@ const { app, remind } = createApp(db, {
   admins: new Set((env.KIPPR_ADMINS ?? '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean)),
   areas: JSON.parse(readFileSync(join(root, '../areas.json'), 'utf8')),
   trustProxy: !dev,
+  backups: join(data, 'backups'),
   wrappedAt: Date.parse(env.KIPPR_WRAPPED_AT ?? '2026-12-30T18:00:00+01:00'),
   vapid: { publicKey: need('VAPID_PUBLIC', () => devVapid.publicKey), privateKey: need('VAPID_PRIVATE', () => devVapid.privateKey) },
 })

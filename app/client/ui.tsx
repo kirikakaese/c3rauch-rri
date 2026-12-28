@@ -26,7 +26,7 @@ const DEFS = lighterDefs()
 /** Drawings from the 40C3 style guide. They take the text colour. */
 export const Art = ({ svg, cls }: { svg: string; cls?: string }) => <i class={cls} aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />
 export const Logo = () => <Art svg={logo} cls="logo" />
-export const Hero = ({ of, fuel }: { of: Owner; fuel: number }) => <div class="hero"><Lighter of={of} fuel={fuel} lit /><div class="deco">{[cross, corners, swirl, star].map(s => <Art svg={s} />)}</div></div>
+export const Hero = ({ of, fuel, lit = true }: { of: Owner; fuel: number; lit?: boolean }) => <div class="hero"><Lighter of={of} fuel={fuel} lit={lit} /><div class="deco">{[cross, corners, swirl, star].map(s => <Art svg={s} />)}</div></div>
 /** Rendered once per page, every lighter refers to it. */
 export const Defs = () => <svg class="defs" aria-hidden="true"><defs dangerouslySetInnerHTML={{ __html: DEFS }} /></svg>
 export type Owner = { handle: string; lighter?: string | null }

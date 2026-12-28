@@ -1,15 +1,17 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { randomUUID } from 'node:crypto'
+import { readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { designText, isDrawing, parseDesign } from '../shared/lighter.ts'
-import { ALL_TAGS, ANSWERS, DURATIONS, MAP, MAX_TAGS, VISIBILITIES } from '../shared/model.ts'
+import { ALL_TAGS, ANSWERS, DURATIONS, MAP, MAX_TAGS, type Status, VISIBILITIES } from '../shared/model.ts'
 import { authRoutes, findSession, leaveGroup, requireFresh } from './auth.ts'
 import { Busy, token } from './crypto.ts'
 import { ALERT_KEEP, type Db, type Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
 import { live } from './live.ts'
 import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
-import { adminPlaces, board, common, flirts, members, news, places, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
+import { adminPlaces, adminStats, board, common, flirts, members, news, places, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
 
 const MIN = 60_000
 const MAX_MEMBERS = 50
@@ -63,6 +65,18 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   }
 
   api.get('/config', c => c.json({ vapid: cfg.vapid.publicKey }))
+  // For everyone, signed in or not, and for a monitor: an error here (503 or 500) means the app is down.
+  const since = Date.now()
+  const backupAt = () => {
+    try {
+      const at = readdirSync(cfg.backups!).filter(f => /^kippr-[\d-]+\.db$/.test(f)).map(f => statSync(join(cfg.backups!, f)).mtimeMs)
+      return at.length ? Math.round(Math.max(...at)) : null
+    } catch { return null }
+  }
+  api.get('/status', c => c.json({
+    since, online: stream.online(), backupAt: backupAt(),
+    version: db.get("SELECT version FROM notices WHERE version <> '' ORDER BY created_at DESC LIMIT 1")?.version ?? '', // also proves the database answers
+  } satisfies Status))
   api.route('/', authRoutes(deps, requireUser))
   api.use('*', requireUser)
 
@@ -461,6 +475,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     suspended: db.all('SELECT id, handle FROM users WHERE suspended = 1 ORDER BY handle'),
   }))
   api.get('/admin/spots', c => c.json(adminPlaces(db, cfg.areas)))
+  api.get('/admin/stats', c => c.json(adminStats(db, stream.online(), stream.peak())))
   const fields = (b: Record<string, unknown>) => {
     const name = text(b.name_de, 40, 1), where = text(b.where_de, 80, 1)
     return [name, text(b.name_en, 40) || name, where, text(b.where_en, 80) || where, ...position(b)] as const

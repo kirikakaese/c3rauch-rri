@@ -9,7 +9,8 @@ type Conn = { userId: string; sessionId: string; stream: SSEStreamingApi; last: 
 /** Pushes each person their own state, computed by the same code as the API, and only when it changed. */
 export function live(db: Db, cfg: Config) {
   const conns = new Set<Conn>()
-  let dirty = false, working = false, nextAt = 0
+  let dirty = false, working = false, nextAt = 0, peak = 0
+  const online = () => new Set([...conns].map(c => c.userId)).size
 
   const update = (c: Conn, shared: ReturnType<typeof common>) => {
     const user = db.get(
@@ -51,7 +52,7 @@ export function live(db: Db, cfg: Config) {
 
   return {
     changed: () => { dirty = true },
-    size: () => conns.size,
+    online, peak: () => peak,
     handle: (c: Ctx) => {
       const userId = c.get('user').id as string, sessionId = c.get('session').id as string
       c.header('X-Accel-Buffering', 'no')
@@ -60,6 +61,7 @@ export function live(db: Db, cfg: Config) {
         const same = [...conns].filter(x => x.userId === userId)
         if (same.length >= 5) same[0]!.close()
         conns.add(conn)
+        peak = Math.max(peak, online())
         stream.onAbort(conn.close)
         update(conn, common(db, cfg.areas))
       }))

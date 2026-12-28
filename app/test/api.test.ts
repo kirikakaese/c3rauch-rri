@@ -617,3 +617,23 @@ test('smoking spots: suggest, approve, reject, edit and hide', async () => {
   await boss.do('DELETE', '/admin/spots/' + A)
   assert.equal((await here(b, 'all')).status, 200)
 })
+
+test('status is public and names nobody; the totals are for moderators', async () => {
+  const { db, call, user, here, group } = setup(['boss']), boss = user('boss'), a = user('a'), b = user('b')
+  const status = await call('', 'GET', '/status')
+  assert.equal(status.status, 200)
+  assert.deepEqual(Object.keys(status.body).sort(), ['backupAt', 'online', 'since', 'version'])
+  assert.equal((await a.do('GET', '/admin/stats')).status, 404)
+  db.run('UPDATE users SET created_at = ?', Date.now())
+  db.run("UPDATE users SET suspended = 1, lang = 'en' WHERE id = ?", b.id)
+  await here(a)
+  await group(boss, a)
+  await a.do('POST', '/smokes', { n: 1 })
+  await a.stream()
+  const s = (await boss.do('GET', '/admin/stats')).body
+  assert.deepEqual(s.people, { all: 3, today: 3, signedIn: 3, online: 0, peak: 1, passkey: 0, password: 0, en: 1, suspended: 1 })
+  assert.deepEqual(s.days.map((d: any) => d.n), [0, 0, 0, 0, 0, 0, 3])
+  assert.deepEqual(s.now, { here: 1, soon: 0, alerts: 0, plans: 0, open: 0 })
+  assert.deepEqual(s.totals, { groups: 1, inGroups: 2, devices: 0, counting: 1, smoked: null, wrapped: 0, board: 0, spots: 0, pending: 0, reports: 0 })
+  assert.ok(!JSON.stringify(s).includes('boss'), 'no names')
+})

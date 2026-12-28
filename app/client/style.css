@@ -267,6 +267,7 @@ footer .plain:hover{background:none;text-decoration:underline}
 .sums div{display:flex;justify-content:space-between;gap:1rem;padding:.75rem 0}
 .sums div+div{border-top:1px solid var(--line)}
 .sums dt{color:var(--soft)}
+.bad,.sums dd.bad{color:var(--bad)}
 .sums dd{margin:0;font:400 1.375rem/1.1 var(--jersey);color:var(--key);font-variant-numeric:tabular-nums}
 .slide{min-height:60dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.75rem;text-align:center}
 .slide strong{font:400 10rem/.8 var(--jersey);color:var(--key);font-variant-numeric:tabular-nums}
