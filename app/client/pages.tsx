@@ -112,7 +112,7 @@ export function Areas() {
     <h1>{t('areas_title')}</h1>
     {areas.length ? <p class="hint">{t('areas_note')}</p> : <NoAreas />}
     <ul class="rows tiles">{order.map(a => <li class="area">
-      <button class="row" onClick={() => setOpen(a.slug)}><i class={counts[a.slug] ? 'num on' : 'num'}>{num(a.slug)}</i>
+      <button class="row" onClick={() => setOpen(a.slug)}><i class={counts[a.slug] ? 'num on' : 'num'}>{num(a)}</i>
         <span><b>{areaName(a)}</b><small>{areaWhere(a)}</small></span><em>{counts[a.slug] ? t('people_here', { n: counts[a.slug]! }) : t('nobody_here')}</em></button>
       <a class="round" href={a.c3nav_url} target="_blank" rel="noreferrer" aria-label={`${t('route')}: ${areaName(a)}`}><Icon name="route" /></a>
     </li>)}</ul>
@@ -391,7 +391,7 @@ export function WrappedPage() {
   return <>{top}
     {mine > 0 && <section class="slide"><strong>{mine}</strong><h2>{t('w_smoked')}</h2><Bars days={w.days} mark={most.day} />
       {w.all !== null && <p>{t('w_all', { n: w.all })}</p>}</section>}
-    {w.spot && <section class="slide"><strong>{num(w.spot.area)}</strong><h2>{t('w_spot_is', { area: areaName(areaBySlug(w.spot.area)) })}</h2><p>{t('w_spot_n', { n: w.spot.n, max: w.checkins })}</p></section>}
+    {w.spot && <section class="slide"><strong>{num(areaBySlug(w.spot.area))}</strong><h2>{t('w_spot_is', { area: areaName(areaBySlug(w.spot.area)) })}</h2><p>{t('w_spot_n', { n: w.spot.n, max: w.checkins })}</p></section>}
     {w.alerts + w.coming > 0 && <section class="slide"><strong>{w.alerts + w.coming}</strong><h2>{t('w_company')}</h2><p>{t('w_company_n', { alerts: w.alerts, coming: w.coming })}</p></section>}
     <section class="slide card"><Lighter of={me} lit fuel={.15} /><h2>{me.handle}, 40C3</h2>
       <dl class="sums">{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl><p>{t('w_end')}</p></section>

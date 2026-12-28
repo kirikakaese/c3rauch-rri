@@ -6,8 +6,8 @@ import { areas } from './app.ts'
 import { areaName, t } from './i18n.ts'
 import { Icon } from './icons.tsx'
 
-/** Official areas are numbered by c3nav, approved suggestions S1, S2 and so on. Undecided ones have no number yet. */
-export const num = (slug: string) => slug.startsWith('smoking-') ? slug.slice(8) : slug.startsWith('spot-') ? 'S' + slug.slice(5) : '?'
+/** Undecided suggestions have no label yet. */
+export const num = (a?: Place) => a?.code || '?'
 
 const Venue = ({ z }: { z: number }) => <>
   <image href={venue} width={800} height={560} />
@@ -15,7 +15,7 @@ const Venue = ({ z }: { z: number }) => <>
 </>
 const Pin = ({ a, z, r = 9, cls = '', onClick }: { a: Place; z: number; r?: number; cls?: string; onClick?: () => void }) =>
   <g class={`pin ${a.hidden ? 'off ' : ''}${cls}`} transform={`translate(${a.x} ${MAP.top - a.y})`} onClick={onClick}>
-    <title>{areaName(a)}</title>{onClick && <circle class="hit" r={16 * z} />}<circle r={r * z} /><text dy={3.6 * z} font-size={(num(a.slug).length > 2 ? 8 : 10) * z}>{num(a.slug)}</text>
+    <title>{areaName(a)}</title>{onClick && <circle class="hit" r={16 * z} />}<circle r={r * z} /><text dy={3.6 * z} font-size={(num(a).length > 2 ? 8 : 10) * z}>{num(a)}</text>
   </g>
 
 // The part with the official areas. The rest of the venue only shows once a spot is there.
@@ -73,7 +73,7 @@ export function VenueMap({ selected, counts, onPick, close = false, places = are
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onTouchStart={pinch} onTouchMove={pinch}
       onWheel={e => { e.preventDefault(); change(Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -100, 100) * (e.ctrlKey ? .01 : .003)), { x: e.clientX, y: e.clientY }) }}>
       <Venue z={z} />
-      {places.map(a => <Pin key={a.slug} a={a} z={z} r={a.slug === selected ? 12 : 9} cls={a.slug === selected ? 'sel' : counts[a.slug] || num(a.slug) === '?' ? 'on' : ''} onClick={() => { if (!moved.current) onPick(a.slug) }} />)}
+      {places.map(a => <Pin key={a.slug} a={a} z={z} r={a.slug === selected ? 12 : 9} cls={a.slug === selected ? 'sel' : counts[a.slug] || num(a) === '?' ? 'on' : ''} onClick={() => { if (!moved.current) onPick(a.slug) }} />)}
     </svg>
     {(!close || view) && <div class="zoom">
       {view && <button type="button" class="round" aria-label={t('zoom_reset')} onClick={() => setView(null)}><Icon name="undo" size={20} /></button>}

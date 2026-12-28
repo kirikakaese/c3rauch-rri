@@ -536,9 +536,37 @@ test('smoking spots: suggest, approve, reject, edit and hide', async () => {
   assert.equal((await boss.do('DELETE', '/admin/spots')).status, 200)
   const empty = await b.state()
   assert.ok(empty.areas.length > 0 && empty.areas.every(p => p.hidden), 'names stay for the statistics')
+  assert.equal(empty.areas.find(p => p.slug === A)!.own, false, 'hiding does not count as naming')
   assert.equal(empty.checkin, null)
   assert.equal((await here(b, 'all')).body.error, 'bad_area')
   assert.equal(await pending(), waiting)
   await boss.do('DELETE', '/admin/spots/' + A)
   assert.equal((await here(b, 'all')).status, 200)
+
+  // Short codes: free text, unique on the map, and the address behind a printed QR code stays.
+  const at = async (slug: string) => (await b.state()).areas.find(p => p.slug === slug)
+  const own = (await at(A))!.code
+  assert.equal(own, A.replace('smoking-', ''))
+  assert.equal((await boss.do('PUT', '/admin/spots/spot-1', { ...edit, code: own })).body.error, 'code_taken')
+  assert.equal((await boss.do('PUT', '/admin/spots/spot-1', { ...edit, code: 'LONG' })).status, 400)
+  assert.equal((await boss.do('PUT', '/admin/spots/spot-1', { ...edit, code: 'b7' })).status, 200)
+  assert.equal((await at('spot-1'))!.code, 'b7')
+  assert.equal((await boss.do('POST', '/admin/spots', { ...edit, code: 'B7' })).body.error, 'code_taken')
+  await boss.do('PUT', '/admin/spots/spot-1', edit)
+  assert.equal((await at('spot-1'))!.code, 'S1', 'empty goes back to the number')
+
+  // Gone for good: moderators only, ends what happens there, stays gone, and its number is not used again.
+  assert.equal((await b.do('DELETE', '/admin/spots/spot-1/forever')).status, 404, 'moderators only')
+  const last = Math.max(...(await b.state()).areas.filter(p => p.slug.startsWith('spot-')).map(p => +p.slug.slice(5)))
+  for (const slug of [A, 'spot-' + last]) {
+    assert.equal((await boss.do('DELETE', `/admin/spots/${slug}/forever`)).status, 200)
+    assert.equal((await boss.do('DELETE', `/admin/spots/${slug}/forever`)).status, 404)
+    assert.equal((await boss.do('PUT', '/admin/spots/' + slug, edit)).status, 404)
+    await boss.do('DELETE', '/admin/spots/' + slug)
+    assert.equal(await at(slug), undefined)
+    assert.ok(!(await list()).some(s => s.slug === slug))
+  }
+  assert.equal((await b.state()).checkin, null)
+  await boss.do('POST', '/admin/spots', edit)
+  assert.ok(await at('spot-' + (last + 1)))
 })

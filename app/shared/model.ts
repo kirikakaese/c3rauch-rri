@@ -24,6 +24,7 @@ export type Area = {
 export const MAP = { x: 90, y: 114, w: 696, h: 332, top: 560 }
 /** An area as people see it: from areas.json, possibly changed by the moderators, or a spot they approved. */
 export type Place = Pick<Area, 'slug' | 'name_de' | 'name_en' | 'where_de' | 'where_en' | 'x' | 'y' | 'c3nav_url'> & {
+  /** Short label on the map, like "2" or "S1". Empty while a suggestion is undecided. */ code: string
   /** Named by people, not by c3nav. */ own?: boolean
   /** Taken off the map. Still listed, so that old meetups and totals keep a name. */ hidden?: boolean
 }

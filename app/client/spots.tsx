@@ -23,27 +23,34 @@ export function SuggestDialog({ onClose }: { onClose: () => void }) {
   </form></Dialog>
 }
 
+/** The suggestion for a new spot: S and the next number. */
+const nextCode = (all: Place[]) => 'S' + (1 + Math.max(0, ...all.map(a => Number(/^S(\d+)$/i.exec(a.code)?.[1] ?? 0))))
+
 function Editor({ place, others, onClose, onChange }: { place?: AdminPlace; others: Place[]; onClose: () => void; onChange: () => Promise<void> }) {
   const { run } = useUi(), pending = place?.status === 'pending'
   const [at, setAt] = useState<Point | null>(place ? { x: place.x, y: place.y } : null), [busy, setBusy] = useState(false), [reason, setReason] = useState<string | null>(null)
   const plain = place && !place.own // c3nav's own names are shown as "Area 2", so start from that
-  const [f, setF] = useState({ name_de: plain ? officialName(place, 'de') : place?.name_de ?? '', name_en: plain ? officialName(place, 'en') : place?.name_en ?? '', where_de: place?.where_de ?? '', where_en: place?.where_en ?? '' })
+  const [f, setF] = useState({ code: place?.code || nextCode(others), name_de: plain ? officialName(place.code, 'de') : place?.name_de ?? '', name_en: plain ? officialName(place.code, 'en') : place?.name_en ?? '', where_de: place?.where_de ?? '', where_en: place?.where_en ?? '' })
   const send = async (method: string, path: string, json: unknown, done: string) => {
     setBusy(true)
     if (await run(async () => { if (!at) throw new Error('no_place'); await api(method, '/admin/spots' + path, json); await onChange() }, done)) onClose()
     setBusy(false)
   }
   const save = (status: 'live' | 'hidden', done: string) => send(place ? 'PUT' : 'POST', place ? '/' + place.slug : '', { ...f, ...at, status }, done)
-  const field = (k: keyof typeof f, max: number, required = false) => <Field label={required ? t(`ed_${k}`) : `${t(`ed_${k}`)} (${t('optional')})`}>
+  // "Area 2" follows its number, a name someone chose stays.
+  const setCode = (code: string) => setF({ ...f, code, ...(f.name_de === officialName(f.code, 'de') && { name_de: officialName(code, 'de') }), ...(f.name_en === officialName(f.code, 'en') && { name_en: officialName(code, 'en') }) })
+  const field = (k: Exclude<keyof typeof f, 'code'>, max: number, required = false) => <Field label={required ? t(`ed_${k}`) : `${t(`ed_${k}`)} (${t('optional')})`}>
     <input required={required} maxLength={max} value={f[k]} onInput={e => setF({ ...f, [k]: e.currentTarget.value })} /></Field>
   return <Dialog title={place ? areaName(place) : t('ed_new')} onClose={onClose}>
     <form onSubmit={e => { e.preventDefault(); void save('live', t(pending ? 'ed_approved' : 'saved')) }}>
       {pending && <div><p>{t('ed_by', { who: place.handle ?? '?' })}, {date(place.createdAt)}, {time(place.createdAt)}</p><p class="hint">{place.note}</p></div>}
       <PlaceMap at={at} onPlace={setAt} others={others} />
+      <Field label={`${t('ed_code')} (${t('optional')})`} hint={t('ed_code_hint')}><input maxLength={3} value={f.code} onInput={e => setCode(e.currentTarget.value)} /></Field>
       {field('name_de', 40, true)}{field('where_de', 80, true)}{field('name_en', 40)}{field('where_en', 80)}
       <button class="primary" disabled={busy}>{t(pending ? 'ed_approve' : place?.hidden ? 'ed_show' : place ? 'save' : 'ed_add')}</button>
       {place && !pending && !place.hidden && <button type="button" class="wide danger" disabled={busy} onClick={() => confirm(t('ed_hide_confirm')) && void save('hidden', t('ed_hidden_done'))}>{t('ed_hide')}</button>}
       {place?.changed && <button type="button" class="wide plain" disabled={busy} onClick={() => confirm(t('ed_reset_confirm')) && void send('DELETE', '/' + place.slug, undefined, t('saved'))}>{t('ed_reset')}</button>}
+      {place && !pending && <button type="button" class="wide danger" disabled={busy} onClick={() => confirm(t('ed_delete_confirm', { name: areaName(place) })) && void send('DELETE', `/${place.slug}/forever`, undefined, t('ed_deleted'))}>{t('ed_delete')}</button>}
       {pending && reason === null && <button type="button" class="wide danger" onClick={() => setReason('')}>{t('ed_reject')}</button>}
     </form>
     {pending && reason !== null && <form class="reject" onSubmit={e => { e.preventDefault(); void send('POST', `/${place.slug}/reject`, { reason }, t('ed_rejected')) }}>
@@ -57,7 +64,7 @@ export function MapEditor() {
   const load = async () => setAll(await api('GET', '/admin/spots'))
   useEffect(() => { void run(load) }, [])
   const list = (title: string, places: AdminPlace[]) => places.length > 0 && <section><h2>{title}</h2><ul class="rows">{places.map(a => <li key={a.slug}>
-    <button class="row" onClick={() => setOpen(a.slug)}><i class={a.status === 'pending' ? 'num on' : 'num'}>{num(a.slug)}</i><span><b>{areaName(a)}</b><small>{areaWhere(a)}</small></span><Icon name="next" /></button></li>)}</ul></section>
+    <button class="row" onClick={() => setOpen(a.slug)}><i class={a.status === 'pending' ? 'num on' : 'num'}>{num(a)}</i><span><b>{areaName(a)}</b><small>{areaWhere(a)}</small></span><Icon name="next" /></button></li>)}</ul></section>
   return <>
     <header class="top"><Link class="round" to="/admin" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('ed_title')}</h1></header>
     {!all ? <p>{t('loading')}</p> : <>

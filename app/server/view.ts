@@ -36,17 +36,20 @@ export function members(db: Db, viewer: Row, groupId: string) {
   ).map(r => ({ ...profile(r, flirts(viewer)), owner: !!r.owner }))
 }
 
+/** Official areas are numbered by c3nav, approved suggestions S1, S2 and so on, unless a moderator chose something else. */
+export const defaultCode = (slug: string) => slug.replace(/^spot-/, 'S').replace(/^smoking-/, '')
 /** Every place on the map, hidden ones included: areas.json, with what the moderators changed or added on top. */
 export function places(db: Db, base: Area[]): Place[] {
   const rows = new Map(db.all("SELECT * FROM spots WHERE status <> 'pending' ORDER BY length(slug), slug").map(r => [r.slug as string, r]))
   const own = (r: Row, a?: Area): Place => ({
-    slug: r.slug, name_de: r.name_de, name_en: r.name_en, where_de: r.where_de, where_en: r.where_en, x: r.x, y: r.y,
-    c3nav_url: a && a.x === r.x && a.y === r.y ? a.c3nav_url : `https://40c3.c3nav.de/l/c:0:${r.x}:${r.y}/`, own: true, ...(r.status === 'hidden' && { hidden: true }),
+    slug: r.slug, code: r.code || defaultCode(r.slug), name_de: r.name_de, name_en: r.name_en, where_de: r.where_de, where_en: r.where_en, x: r.x, y: r.y,
+    c3nav_url: a && a.x === r.x && a.y === r.y ? a.c3nav_url : `https://40c3.c3nav.de/l/c:0:${r.x}:${r.y}/`,
+    own: !a || r.name_de !== a.name_de || r.name_en !== a.name_en, ...(r.status === 'hidden' && { hidden: true }),
   })
   return [
-    ...base.map(a => rows.has(a.slug) ? own(rows.get(a.slug)!, a)
-      : { slug: a.slug, name_de: a.name_de, name_en: a.name_en, where_de: a.where_de, where_en: a.where_en, x: a.x, y: a.y, c3nav_url: a.c3nav_url }),
-    ...[...rows.values()].filter(r => r.slug.startsWith('spot-')).map(r => own(r)),
+    ...base.filter(a => rows.get(a.slug)?.status !== 'deleted').map(a => rows.has(a.slug) ? own(rows.get(a.slug)!, a)
+      : { slug: a.slug, code: defaultCode(a.slug), name_de: a.name_de, name_en: a.name_en, where_de: a.where_de, where_en: a.where_en, x: a.x, y: a.y, c3nav_url: a.c3nav_url }),
+    ...[...rows.values()].filter(r => r.slug.startsWith('spot-') && r.status !== 'deleted').map(r => own(r)),
   ]
 }
 /** Everything the editor needs. Only for moderators: it names who suggested a spot. */
@@ -54,7 +57,7 @@ export function adminPlaces(db: Db, base: Area[]): AdminPlace[] {
   const changed = new Set(db.all('SELECT slug FROM spots').map(r => r.slug as string))
   return [
     ...db.all("SELECT s.*, u.handle FROM spots s JOIN users u ON u.id = s.user_id WHERE s.status = 'pending' ORDER BY s.created_at").map((r): AdminPlace => ({
-      slug: r.slug, name_de: r.name_de, name_en: r.name_en, where_de: r.where_de, where_en: r.where_en, x: r.x, y: r.y, c3nav_url: '', own: true,
+      slug: r.slug, code: '', name_de: r.name_de, name_en: r.name_en, where_de: r.where_de, where_en: r.where_en, x: r.x, y: r.y, c3nav_url: '', own: true,
       status: 'pending', note: r.note, handle: r.handle, createdAt: r.created_at, changed: false })),
     ...places(db, base).map((p): AdminPlace => ({ ...p, status: p.hidden ? 'hidden' : 'live', note: '', handle: null, createdAt: 0, changed: !p.slug.startsWith('spot-') && changed.has(p.slug) })),
   ]
@@ -119,12 +122,13 @@ export function board(db: Db, me: Row): Board {
   }
 }
 
-export function wrapped(db: Db, userId: string): Wrapped {
+export function wrapped(db: Db, userId: string, base: Area[]): Wrapped {
   const rows = db.all('SELECT what, n FROM tally WHERE user_id = ? ORDER BY n DESC, what', userId)
   const spots = rows.filter(r => r.what.startsWith('at:')).map(r => ({ area: r.what.slice(3) as string, n: r.n as number }))
+  const known = new Set(places(db, base).map(p => p.slug)) // a deleted spot has no name to show, its check-ins still count
   const count = (what: string) => (rows.find(r => r.what === what)?.n ?? 0) as number
   return {
-    days: perDay(db, userId, EVENT_DAYS), spot: spots[0] ?? null, checkins: spots.reduce((n, s) => n + s.n, 0),
+    days: perDay(db, userId, EVENT_DAYS), spot: spots.find(s => known.has(s.area)) ?? null, checkins: spots.reduce((n, s) => n + s.n, 0),
     alerts: count('alert'), coming: count('coming'), meets: count('meet:host') + count('meet:join'),
     all: sum(db.get('SELECT sum(n) n, count(DISTINCT user_id) people FROM smokes WHERE day BETWEEN ? AND ?', EVENT_DAYS[0]!, EVENT_DAYS.at(-1)!)),
   }

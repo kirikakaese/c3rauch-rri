@@ -9,7 +9,7 @@ import { ALERT_KEEP, type Db, type Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
 import { live } from './live.ts'
 import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
-import { adminPlaces, board, common, flirts, members, news, places, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
+import { defaultCode, adminPlaces, board, common, flirts, members, news, places, profile, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped } from './view.ts'
 
 const MIN = 60_000
 const MAX_MEMBERS = 50
@@ -161,7 +161,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
   api.get('/wrapped', c => {
     if (Date.now() < cfg.wrappedAt) throw new Fail(404, 'gone')
-    return c.json(wrapped(db, c.get('user').id))
+    return c.json(wrapped(db, c.get('user').id, cfg.areas))
   })
 
   // Check-in
@@ -418,7 +418,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     const b = await body(c), u = c.get('user'), at = position(b), name = text(b.name, 40, 1), where = text(b.where, 80, 3), note = text(b.note, 300, 3)
     if (db.get('SELECT count(*) n FROM spots WHERE user_id = ?', u.id)!.n >= 3) throw new Fail(409, 'too_many_spots')
     limit('spot:' + u.id, 10, 60)
-    db.run("INSERT INTO spots VALUES (?,'pending',?,?,?,?,?,?,?,?,?)", randomUUID(), name, name, where, where, ...at, note, u.id, Date.now())
+    db.run("INSERT INTO spots VALUES (?,'pending',?,?,?,?,?,?,?,?,?,'')", randomUUID(), name, name, where, where, ...at, note, u.id, Date.now())
     const mods = db.all("SELECT id FROM users WHERE suspended = 0 AND role <> '' AND id <> ?", u.id).map(m => m.id as string)
     notify(null, mods, r => ({
       title: r.lang === 'en' ? 'New smoking spot to check' : 'Neuer Raucherplatz zum Prüfen', body: `${u.handle}: ${name}, ${where}`, url: '/app/admin/map', tag: 'spots',
@@ -457,41 +457,50 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   }
   // Numbers are never used twice, so an old QR code cannot lead to a different spot.
   const nextSpot = () => 'spot-' + db.get("SELECT coalesce(max(CAST(substr(slug, 6) AS INTEGER)), 0) + 1 AS n FROM spots WHERE slug LIKE 'spot-%'")!.n
+  /** Two spots on the map never share a label. Hidden ones may, until they are shown again. */
+  const freeCode = (v: unknown, slug: string) => {
+    const code = text(v ?? '', 3) || defaultCode(slug)
+    if (places(db, cfg.areas).some(p => !p.hidden && p.slug !== slug && p.code.toLowerCase() === code.toLowerCase())) throw new Fail(409, 'code_taken')
+    return code
+  }
   api.post('/admin/spots', async c => {
-    db.run("INSERT INTO spots VALUES (?,'live',?,?,?,?,?,?,'',NULL,?)", nextSpot(), ...fields(await body(c)), Date.now())
+    const b = await body(c), slug = nextSpot()
+    db.run("INSERT INTO spots VALUES (?,'live',?,?,?,?,?,?,'',NULL,?,?)", slug, ...fields(b), Date.now(), freeCode(b.code, slug))
     return ok(c)
   })
-  const save = (slug: string, status: string, f: ReturnType<typeof fields>) => {
-    if (status === 'hidden') {
-      // Nobody may be sent to a closed spot, so its check-ins, alerts and meetups end with it. Announced first, while the name still shows.
-      for (const plan of db.all('SELECT * FROM alerts WHERE area = ? AND planned AND starts_at > ?', slug, Date.now()))
-        notify(null, [plan.sender_id, ...coming(plan)], meet(plan, en => en ? 'Meetup cancelled: spot closed' : 'Treffen fällt aus: Platz geschlossen'))
-      db.run('DELETE FROM alerts WHERE area = ?', slug)
-      db.run('DELETE FROM checkins WHERE area = ?', slug)
-    }
-    db.run(`INSERT INTO spots VALUES (?,?,?,?,?,?,?,?,'',NULL,?) ON CONFLICT DO UPDATE SET status = excluded.status, name_de = excluded.name_de,
-      name_en = excluded.name_en, where_de = excluded.where_de, where_en = excluded.where_en, x = excluded.x, y = excluded.y`, slug, status, ...f, Date.now())
+  /** Nobody may be sent to a closed spot, so its check-ins, alerts and meetups end with it. Announced first, while the name still shows. */
+  const close = (slug: string) => {
+    for (const plan of db.all('SELECT * FROM alerts WHERE area = ? AND planned AND starts_at > ?', slug, Date.now()))
+      notify(null, [plan.sender_id, ...coming(plan)], meet(plan, en => en ? 'Meetup cancelled: spot closed' : 'Treffen fällt aus: Platz geschlossen'))
+    db.run('DELETE FROM alerts WHERE area = ?', slug)
+    db.run('DELETE FROM checkins WHERE area = ?', slug)
+  }
+  const save = (slug: string, status: string, code: string, f: ReturnType<typeof fields>) => {
+    if (status === 'hidden') close(slug)
+    db.run(`INSERT INTO spots VALUES (?,?,?,?,?,?,?,?,'',NULL,?,?) ON CONFLICT DO UPDATE SET status = excluded.status, name_de = excluded.name_de,
+      name_en = excluded.name_en, where_de = excluded.where_de, where_en = excluded.where_en, x = excluded.x, y = excluded.y, code = excluded.code`, slug, status, ...f, Date.now(), code)
   }
   api.put('/admin/spots/:slug', async c => {
     const b = await body(c), f = fields(b), status = oneOf(b.status, ['live', 'hidden']), slug = c.req.param('slug')
     const old = db.get('SELECT * FROM spots WHERE slug = ?', slug)
-    if (!old && !cfg.areas.some(a => a.slug === slug)) throw new Fail(404, 'gone')
+    if (old ? old.status === 'deleted' : !cfg.areas.some(a => a.slug === slug)) throw new Fail(404, 'gone')
     if (old?.status === 'pending') {
       if (status !== 'live') throw new Fail(400, 'bad_request')
+      const next = nextSpot()
       // Who suggested it is forgotten once it is decided.
-      db.run("UPDATE spots SET slug = ?, status = 'live', name_de = ?, name_en = ?, where_de = ?, where_en = ?, x = ?, y = ?, note = '', user_id = NULL WHERE slug = ?", nextSpot(), ...f, slug)
+      db.run("UPDATE spots SET slug = ?, code = ?, status = 'live', name_de = ?, name_en = ?, where_de = ?, where_en = ?, x = ?, y = ?, note = '', user_id = NULL WHERE slug = ?", next, freeCode(b.code, next), ...f, slug)
       notify(null, [old.user_id], r => ({
         title: r.lang === 'en' ? 'Your smoking spot is on the map' : 'Dein Raucherplatz ist auf der Karte',
         body: r.lang === 'en' ? `${f[1]}, ${f[3]}. Thanks!` : `${f[0]}, ${f[2]}. Danke!`, url: '/app/areas', tag: 'spot-' + slug,
       }), WEEK)
       return ok(c)
     }
-    save(slug, status, f)
+    save(slug, status, status === 'live' ? freeCode(b.code, slug) : text(b.code ?? '', 3), f)
     return ok(c)
   })
   /** Takes everything off the map. Hidden, not erased: statistics still need the names, and it can be undone. */
   api.delete('/admin/spots', c => {
-    for (const p of places(db, cfg.areas)) if (!p.hidden) save(p.slug, 'hidden', [p.name_de, p.name_en, p.where_de, p.where_en, p.x, p.y])
+    for (const p of places(db, cfg.areas)) if (!p.hidden) save(p.slug, 'hidden', p.code, [p.name_de, p.name_en, p.where_de, p.where_en, p.x, p.y])
     return ok(c)
   })
   api.post('/admin/spots/:slug/reject', async c => {
@@ -506,8 +515,18 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
   /** Puts an official area back to what c3nav says. */
   api.delete('/admin/spots/:slug', c => {
-    if (!cfg.areas.some(a => a.slug === c.req.param('slug'))) throw new Fail(404, 'gone')
-    db.run('DELETE FROM spots WHERE slug = ?', c.req.param('slug'))
+    const slug = c.req.param('slug')
+    if (!cfg.areas.some(a => a.slug === slug)) throw new Fail(404, 'gone')
+    freeCode('', slug)
+    db.run("DELETE FROM spots WHERE slug = ? AND status <> 'deleted'", slug)
+    return ok(c)
+  })
+  /** For good. An emptied row stays, see db.ts. */
+  api.delete('/admin/spots/:slug/forever', c => {
+    const slug = c.req.param('slug')
+    if (!places(db, cfg.areas).some(p => p.slug === slug)) throw new Fail(404, 'gone')
+    close(slug)
+    save(slug, 'deleted', '', ['', '', '', '', 0, 0])
     return ok(c)
   })
   api.delete('/admin/reports/:id', c => {

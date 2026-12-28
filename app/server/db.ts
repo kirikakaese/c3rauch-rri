@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS notices (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS notices_user ON notices(user_id, created_at);
 -- Changes to the areas from areas.json (same slug), approved spots (spot-1, ...) and suggestions waiting for a moderator (random slug).
+-- Status 'deleted' is an emptied row: it keeps an official area away and a number from being used again.
 CREATE TABLE IF NOT EXISTS spots (
   slug TEXT PRIMARY KEY, status TEXT NOT NULL, name_de TEXT NOT NULL, name_en TEXT NOT NULL, where_de TEXT NOT NULL, where_en TEXT NOT NULL,
   x REAL NOT NULL, y REAL NOT NULL, note TEXT NOT NULL DEFAULT '', user_id TEXT REFERENCES users ON DELETE CASCADE, created_at INTEGER NOT NULL
@@ -108,6 +109,8 @@ export function openDb(path: string) {
   add('alerts', 'planned', 'INTEGER NOT NULL DEFAULT 0')
   // Everyone may see and join the meetup, not only the group.
   add('alerts', 'open', 'INTEGER NOT NULL DEFAULT 0')
+  // The short label on the map. Empty: the number from the slug, which never changes, so printed QR codes stay valid.
+  add('spots', 'code', "TEXT NOT NULL DEFAULT ''")
   const cache = new Map<string, ReturnType<typeof raw.prepare>>()
   const stmt = (sql: string) => {
     let s = cache.get(sql)
