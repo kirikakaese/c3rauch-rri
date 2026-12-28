@@ -80,6 +80,7 @@ export function Now() {
     ...ALL_TAGS.filter(x => filters.includes(x) || everyone.some(p => p.tags.includes(x))).map(x => ({ id: x, label: t(x as Key) }))]
   return <>
     <header class="top"><h1>{t('home_title')}</h1>{everyone.length > 0 && <span>{t('visible_n', { n: everyone.length })}</span>}
+      <button class="round installed" aria-label={t('reload')} onClick={() => location.reload()}><Icon name="refresh" size={22} /></button>
       <button class="round" aria-label={t('invite_app')} onClick={() => setInviting(true)}><Icon name="qr" size={22} /></button>
       <Link class="round bell" to="/news" label={s.unread ? `${t('news')}, ${t('news_unread', { n: s.unread })}` : t('news')}><Icon name="bell" size={22} />{s.unread > 0 && <b class="badge">{s.unread}</b>}</Link></header>
     <MyStatus />

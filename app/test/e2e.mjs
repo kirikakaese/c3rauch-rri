@@ -235,6 +235,28 @@ try {
     await a.tap('Ausschnitt zurücksetzen')
   }
 
+  // The server got a new version while the app stayed open: a bar says so, and its button loads it.
+  assert.equal(await b.page.locator('.update-bar').innerText(), '')
+  const look = () => b.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  const same = b.page.waitForResponse(ORIGIN + '/app/')
+  await look()
+  await (await same).finished()
+  assert.equal(await b.page.locator('.update-bar').innerText(), '', 'same version, no bar')
+  await b.page.route(ORIGIN + '/app/', async r => {
+    if (r.request().isNavigationRequest()) return r.continue()
+    const res = await r.fetch()
+    await r.fulfill({ response: res, body: (await res.text()).replace(/index-/g, 'index-new-') })
+  })
+  await look()
+  await b.page.getByText('New version available').waitFor()
+  await b.shot('new-version')
+  await b.page.unroute(ORIGIN + '/app/')
+  await b.page.evaluate(() => { window.stale = true })
+  await b.page.locator('.update-bar').getByRole('button', { name: 'Reload' }).click()
+  await b.page.waitForFunction(() => !window.stale)
+  await b.page.getByRole('button', { name: '+20 min' }).waitFor()
+  assert.equal(await b.page.locator('.update-bar').innerText(), '')
+
   // Offline: a tap is not lost.
   await b.ctx.setOffline(true)
   await b.tap('+20 min')

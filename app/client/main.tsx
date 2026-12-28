@@ -1,7 +1,7 @@
 import { render } from 'preact'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Splash } from '../shared/model.ts'
-import { begin, go, type Ui, UiContext, useLive, useRoute } from './app.ts'
+import { begin, go, type Ui, UiContext, useLive, useOutdated, useRoute } from './app.ts'
 import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
 import { LighterForm } from './designer.tsx'
 import { errorText, type Key, lang, setLang, t } from './i18n.ts'
@@ -17,7 +17,7 @@ import './style.css'
 type Toast = { text: string; retry?: () => void }
 
 function App() {
-  const live = useLive(), path = useRoute()
+  const live = useLive(), path = useRoute(), outdated = useOutdated()
   const [toast, setToast] = useState<Toast | null>(null), [codes, setCodes] = useState<string[] | null>(null)
   const [reauth, setReauth] = useState<(() => void) | null>(null)
   const timer = useRef(0), toastBox = useRef<HTMLDivElement>(null)
@@ -89,6 +89,7 @@ function App() {
   const waiting = live.state?.alerts.filter(a => !a.mine && !a.myAnswer).length ?? 0
   return <UiContext.Provider value={{ run }}>
     {live.ready && !live.online && <p class="offline" role="status">{t('offline')}</p>}
+    <div role="status" class="update-bar">{outdated && <><b>{t('new_version')}</b><button onClick={() => location.reload()}><Icon name="refresh" />{t('reload')}</button></>}</div>
     <Defs />
     <main tabIndex={-1}>{page()}</main>
     <footer>

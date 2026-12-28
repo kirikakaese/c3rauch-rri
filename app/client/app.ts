@@ -74,6 +74,26 @@ export function useLive() {
   }, [])
   return live
 }
+/** True once the server hands out other files than the ones running here. Installed apps stay open for days. */
+export function useOutdated() {
+  const [old, setOld] = useState(false)
+  useEffect(() => {
+    if (old) return
+    const mine = [...document.querySelectorAll('head [src*="/assets/"],head [href*="/assets/"]')].map(e => e.getAttribute('src') ?? e.getAttribute('href')!)
+    const check = async () => {
+      if (document.hidden) return
+      const r = await fetch('/app/', { cache: 'no-cache' }).catch(() => null)
+      if (!r?.ok) return
+      const page = await r.text()
+      // A page without our app in it is an error page or a login for the Wi-Fi, not an update.
+      if (page.includes('id="root"') && mine.some(f => !page.includes(f))) setOld(true)
+    }
+    const i = setInterval(check, 60_000)
+    document.addEventListener('visibilitychange', check)
+    return () => { clearInterval(i); document.removeEventListener('visibilitychange', check) }
+  }, [old])
+  return old
+}
 /** Server time, refreshed every 10 seconds, so a wrong phone clock does not matter. */
 export function useNow() {
   const [, tick] = useState(0)
