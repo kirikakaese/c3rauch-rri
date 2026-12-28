@@ -1,5 +1,5 @@
 // Writes deploy/infobeamer.html: one 1920x1080 slide for the screens at the venue, in the 40C3 design.
-// Open it in a browser at that size and take a screenshot to get deploy/infobeamer.png.
+// Open it in a browser at that size and take a screenshot to get deploy/infobeamer.jpg.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import qrcode from 'qrcode-generator'
