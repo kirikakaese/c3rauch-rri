@@ -7,7 +7,7 @@ import star from './40c3/Star.svg?raw'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { designText, isDrawing } from '../shared/lighter.ts'
-import type { Alert, Answer, Badge, Board, Collection, Lost, Notice, Person, PersonPage, State, Profile, Smokes, Wrapped } from '../shared/model.ts'
+import type { Alert, Answer, Badge, Board, Collection, Lost, Notice, Person, PersonPage, State, Profile, Smokes } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, EVENT_ID, MAX_TAGS, TAGS } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, minutesLeft, useLive, useNow, useUi } from './app.ts'
 import { Blocks, EVENTS } from './event.tsx'
@@ -16,7 +16,6 @@ import { Icon } from './icons.tsx'
 import { num, Smoke, VenueMap } from './map.tsx'
 import { barState, isThere } from './now.ts'
 import * as push from './push.ts'
-import { SharePicture } from './share.tsx'
 import { SuggestDialog } from './spots.tsx'
 import { Art, AreaSelect, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Hero, Lighter, Link, NoAreas, Pass, placeOf, Qr, RoleTag, Row, Slide, Stamp, Tags, useArea, useStored } from './ui.tsx'
 
@@ -441,9 +440,9 @@ export function News() {
   </>
 }
 
-export const Bars = ({ days, mark }: { days: Smokes['days']; mark?: string }) => {
-  const max = Math.max(1, ...days.map(d => d.n))
-  return <ol class="bars">{days.map(d => <li key={d.day} class={d.day === mark ? 'now' : ''}><b>{d.n}</b><i class={d.n ? '' : 'none'} style={{ '--n': d.n / max }} /><small>{weekday(d.day)}</small></li>)}</ol>
+export const Bars = ({ days, mark }: { days: { day: string; n: /** Too few people to say. */ number | null }[]; mark?: string }) => {
+  const max = Math.max(1, ...days.map(d => d.n ?? 0))
+  return <ol class="bars">{days.map(d => <li key={d.day} class={d.day === mark ? 'now' : ''}><b>{d.n?.toLocaleString(lang) ?? '?'}</b><i class={d.n ? '' : 'none'} style={{ '--n': (d.n ?? 0) / max }} /><small>{weekday(d.day)}</small></li>)}</ol>
 }
 
 function BoardTab() {
@@ -460,8 +459,8 @@ function BoardTab() {
   </>
 }
 
-/** Lighters that stand for the others in my largest round. */
-const COMPANY = ['pink.gold.heart', 'green.black.check', 'yellow.steel.label', 'black.copper.bolt', 'red.gold.dot'].map(lighter => ({ handle: '', lighter }))
+/** Lighters that stand for others, so that nobody in particular is shown. */
+export const COMPANY = ['pink.gold.heart', 'green.black.check', 'yellow.steel.label', 'black.copper.bolt', 'red.gold.dot'].map(lighter => ({ handle: '', lighter }))
 
 export function Stats() {
   const { me } = useState$(), { run } = useUi(), [tab, setTab] = useState<'smokes' | 'meets' | 'board'>('smokes'), [s, setS] = useState<Smokes | null>(null), [busy, setBusy] = useState(false)
@@ -619,33 +618,6 @@ export function AfterSmoke() {
       <div class="four">{[0, 1, 2, 3].map(n => <button disabled={busy} onClick={() => add(n)}>{n || t('after_none')}</button>)}</div>
       <button class="plain wide" onClick={() => setAsk(false)}>{t('after_skip')}</button>
       <p class="hint">{t('smoked_consent')}</p></>}</Dialog>
-}
-
-/** The 40C3 design, for everyone who was there. */
-function Gift() {
-  const { me } = useState$(), { run } = useUi(), d = designOf(me), lighter = designText({ ...d, art: '40c3' })
-  return me.was40c3 && <section class="slide gift"><Lighter of={{ handle: me.handle, lighter }} lit fuel={1} /><h2>{t('gift')}</h2><p>{t(d.art === '40c3' ? 'gift_on' : 'gift_text')}</p>
-    {d.art !== '40c3' && <button class="primary wide" onClick={() => (!isDrawing(d.art) || confirm(t('gift_confirm'))) && void run(() => api('PUT', '/me/lighter', { lighter }))}>{t('gift_wear')}</button>}</section>
-}
-
-export function WrappedPage() {
-  const { me } = useState$(), [w, setW] = useState<Wrapped | null>(null), [early, setEarly] = useState(false)
-  useEffect(() => { api('GET', '/wrapped').then(setW, () => setEarly(true)) }, [])
-  const top = <header class="top"><Link class="round" to="/stats" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('wrapped')}</h1></header>
-  if (!w) return <>{top}<p>{t(early ? 'wrapped_early' : 'loading')}</p></>
-  const mine = w.days.reduce((n, d) => n + d.n, 0), most = w.days.reduce((a, b) => b.n > a.n ? b : a)
-  if (!mine && !w.checkins && !w.alerts && !w.coming && !w.meets && !w.met) return <>{top}<p class="empty">{t('wrapped_none')}</p><Gift /></>
-  const facts: [Key, string | number][] = [['w_smoked', mine], ['w_checkins', w.checkins], ['w_spot', w.spot ? areaName(areaBySlug(w.spot.area)) : ''], ['w_alerts', w.alerts], ['w_coming', w.coming], ['plans', w.meets], ['share_met', w.met]]
-  return <>{top}
-    {mine > 0 && <section class="slide"><strong>{mine}</strong><h2>{t('w_smoked')}</h2><Bars days={w.days} mark={most.day} />
-      {w.all !== null && <p>{t('w_all', { n: w.all })}</p>}</section>}
-    {w.spot && <section class="slide"><strong>{num(areaBySlug(w.spot.area))}</strong><h2>{t('w_spot_is', { area: areaName(areaBySlug(w.spot.area)) })}</h2><p>{t('w_spot_n', { n: w.spot.n, max: w.checkins })}</p></section>}
-    {w.alerts + w.coming > 0 && <section class="slide"><strong>{w.alerts + w.coming}</strong><h2>{t('w_company')}</h2><p>{t('w_company_n', { alerts: w.alerts, coming: w.coming })}</p></section>}
-    <section class="slide card"><Lighter of={me} lit fuel={.15} /><h2>{me.handle}, 40C3</h2>
-      <dl class="sums">{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl><p>{t('w_end')}</p></section>
-    <Gift />
-    <SharePicture me={me} w={w} />
-  </>
 }
 
 export function ProfileForm() {

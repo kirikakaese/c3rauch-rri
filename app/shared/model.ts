@@ -54,7 +54,12 @@ export type Badge = { event: string; lighter: string; smoked: number; meets: num
 /** Whoever had an account before this was there. */
 export const EVENT_END = Date.parse('2026-12-31T00:00:00+01:00')
 export const EVENT_DAYS = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30']
-export type Wrapped = { days: { day: string; n: number }[]; all: number | null; spot: { area: string; n: number } | null; checkins: number; alerts: number; coming: number; meets: number; met: number }
+/** Everyone at the event together. null or left out while a sum comes from fewer than 3 people. */
+export type Everyone = {
+  people: number; groups: number; days: { day: string; n: number | null }[]; smoked: number | null; spots: { area: string; n: number }[]
+  checkins: number | null; alerts: number | null; coming: number | null; meets: number | null; clinks: number | null
+}
+export type Wrapped = { everyone: Everyone; days: { day: string; n: number }[]; spot: { area: string; n: number } | null; checkins: number; alerts: number; coming: number; meets: number; met: number; /** Designs of some people I clinked with. */ lighters: string[] }
 /** Lighters of the people someone clinked with, out of everyone. */
 export type Collection = { total: number; met: (Profile & { /** Every design they had when we clinked, the latest first. */ skins: string[] })[] }
 /** A lighter someone misses. `who` is the owner, or for the owner whoever found it. */

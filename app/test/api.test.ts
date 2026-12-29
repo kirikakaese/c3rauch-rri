@@ -472,13 +472,28 @@ test('wrapped: opt-in totals, closed until the end, deleted when turned off', as
   for (let i = 0; i < 2; i++) await b.do('POST', '/ping', { userId: a.id })
   db.run("INSERT INTO smokes VALUES (?, '2026-12-28', 5), (?, '2026-12-01', 9)", a.id, a.id)
   const w = (await a.do('GET', '/wrapped')).body
-  assert.deepEqual(w, { ...w, all: null, spot: { area: B, n: 2 }, checkins: 3, alerts: 1, coming: 0 })
+  assert.deepEqual(w, { ...w, spot: { area: B, n: 2 }, checkins: 3, alerts: 1, coming: 0 })
   assert.deepEqual(w.days.map((d: any) => d.n), [0, 5, 0, 0], 'event days only')
+  assert.deepEqual([w.everyone.people, w.everyone.smoked, w.everyone.checkins, w.everyone.clinks], [2, null, null, null], 'no sums of one or two people')
   assert.equal((await b.do('GET', '/wrapped')).body.coming, 1)
   await a.do('PUT', '/me/wrapped', { on: false })
   assert.equal(db.get('SELECT count(*) n FROM tally WHERE user_id = ?', a.id)!.n, 0)
   const early = setup([], Date.now() + 60_000), x = early.user('x')
   assert.equal((await x.do('GET', '/wrapped')).status, 404)
+})
+
+test('wrapped of everyone: sums from 3 people up, and nothing that gives a smaller one away', async () => {
+  const { user, db } = setup(), [a, b, c] = ['a', 'b', 'c'].map(h => user(h)) as [any, any, any], all = [a, b, c]
+  for (const u of all) {
+    db.run("INSERT INTO smokes VALUES (?, '2026-12-28', 40)", u.id)
+    db.run("INSERT INTO tally VALUES (?, ?, 2), (?, 'alert', 1), (?, 'meet:host', 1)", u.id, 'at:' + A, u.id, u.id)
+  }
+  db.run("INSERT INTO smokes VALUES (?, '2026-12-27', 7)", a.id)
+  db.run("INSERT INTO tally VALUES (?, ?, 9), (?, 'coming', 5)", a.id, 'at:' + B, a.id)
+  for (const [x, y] of [[a, b], [b, c]]) db.run('INSERT INTO met VALUES (?,?), (?,?)', x.id, y.id, y.id, x.id)
+  const { everyone: e } = (await a.do('GET', '/wrapped')).body
+  assert.deepEqual(e.days.map((d: any) => d.n), [null, 120, null, null])
+  assert.deepEqual({ ...e, days: 0 }, { people: 3, groups: 0, days: 0, smoked: 120, spots: [{ area: A, n: 6 }], checkins: 6, alerts: 3, coming: null, meets: 3, clinks: 2 })
 })
 
 test('meetups: announced, answered by the group, reminded once, cancelled', async () => {

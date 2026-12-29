@@ -304,12 +304,6 @@ footer .plain:hover{background:none;text-decoration:underline}
 .sums dt{color:var(--soft)}
 .bad,.sums dd.bad{color:var(--bad)}
 .sums dd{margin:0;font:400 1.375rem/1.1 var(--jersey);color:var(--key);font-variant-numeric:tabular-nums}
-.slide{min-height:60dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.75rem;text-align:center}
-.slide strong{font:400 10rem/.8 var(--jersey);color:var(--key);font-variant-numeric:tabular-nums}
-.slide p{color:var(--soft)}
-.slide .bars{align-self:stretch}
-.slide .sums{align-self:stretch;margin:0 .5rem}
-.slide .lighter{height:9rem;margin-top:1rem}
 .plan{margin-top:1rem}
 .bell{position:relative}
 .top:has(.bell){flex-wrap:wrap;gap:0}
@@ -671,8 +665,41 @@ nav a[aria-current] .badge{background:var(--bg);color:var(--key)}
 .settings{max-width:24rem;margin:.75rem auto 0}
 @media(max-height:640px){.lanyard .mid small{display:none}.lanyard .stamp{font-size:1rem}.lanyard .stamp svg{width:1.75rem}.lanyard .blocks{height:3rem}.lanyard .blocks:last-child{height:1.25rem}.lanyard h1{font-size:2.5rem}.badges .blocks{height:1.25rem}}
 
-/* The 40C3 design in the Wrapped. */
-.slide.gift .lighter{height:16rem;margin:1rem auto}
+/* The Wrapped: big coloured scenes, text on top and lighters on the street below. */
+.scenes{margin:1.25rem -1rem 1.5rem}
+.scenes>:is(p,.share){margin:1.25rem 1rem 0}
+.scene{--c:var(--key);--ink:var(--bg);position:relative;display:flex;flex-direction:column;gap:1.5rem;min-height:min(34rem,74dvh);margin:0;padding:1.75rem 1rem 0;background:var(--c);color:var(--ink);overflow:hidden}
+.scene.night{--ink:var(--text);background:linear-gradient(var(--bg),color-mix(in srgb,#75b54b 26%,var(--bg)))}
+.scene.teal{--c:#13aea3}.scene.pink{--c:#eb5d9d}.scene.orange{--c:#f28931}.scene.lilac{--c:#999fcd}.scene.yellow{--c:#fab93e}
+.scene>.skyline{position:absolute;inset:auto 0 .375rem;opacity:.22;color:var(--bg)}
+.scene.night>.skyline{color:#75b54b}
+.scene>.skyline svg{display:block;width:100%}
+.scene>:not(.skyline){position:relative}
+.scene strong{display:block;font:400 clamp(8rem,44vw,13rem)/.72 var(--jersey);margin:.25rem 0 1.25rem -.25rem;font-variant-numeric:tabular-nums}
+.scene strong.long{font-size:clamp(5.5rem,30vw,9rem)}
+.scene.night strong{color:var(--key)}
+.scene h2{font-size:2.375rem;line-height:.95;text-wrap:balance}
+.scene p{margin-top:.625rem;max-width:30rem}
+.scene.night p{color:var(--soft)}
+.scene button{border-color:var(--bg);background:var(--bg);color:var(--c)}
+.scene>:is(.lineup,.podium,.bars){margin-top:auto}
+.scene>.bars{margin-inline:-1rem;padding-inline:1rem}
+.scene .bars li{height:18rem}
+.scene .bars i{--full:12rem}
+.lineup{display:flex;justify-content:center;align-items:flex-end;gap:clamp(.25rem,3vw,1.5rem);margin-inline:-1rem;padding-inline:.5rem;border-bottom:.375rem solid var(--ink)}
+.night .lineup{border-color:var(--hot)}
+.lineup .lighter{height:11rem;min-width:0;flex:0 1 auto}
+.lineup .lighter:only-child{height:17rem}
+.lineup.cheers{gap:0}
+.lineup.cheers .lighter{height:14rem;transform:rotate(12deg);transform-origin:50% 100%}
+.lineup.cheers .lighter+.lighter{transform:rotate(-12deg)}
+.scene .podium{margin-inline:-1rem;width:auto;border-bottom:.375rem solid var(--ink)}
+.scene .podium .lighter{height:9rem}
+.scene .podium i{background:var(--ink);color:var(--c)}
+.scene .podium b{font-size:1.625rem}
+@media(prefers-reduced-motion:no-preference){@supports(animation-timeline:view()){.lineup,.scene .podium{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 90%}}}
+@keyframes rise{from{transform:translateY(5rem)}}
+@media(min-width:64rem){.scenes{margin-inline:0}}
 
 html{min-height:100%}
 .told{display:grid;gap:.75rem}

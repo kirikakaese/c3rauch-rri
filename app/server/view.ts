@@ -1,5 +1,5 @@
 // Everything one person may see about others is decided here, for the API and the live stream alike.
-import type { AdminPlace, AdminStats, Alert, Area, Board, Collection, Lost, Me, Meets, Notice, Person, PersonPage, Place, Profile, Ranked, Smokes, Splash, State, Wrapped } from '../shared/model.ts'
+import type { AdminPlace, AdminStats, Alert, Area, Board, Collection, Everyone, Lost, Me, Meets, Notice, Person, PersonPage, Place, Profile, Ranked, Smokes, Splash, State, Wrapped } from '../shared/model.ts'
 import { bulletin, type Figures } from '../shared/bulletin.ts'
 import { EVENT_DAYS, EVENT_END } from '../shared/model.ts'
 import { type Db, isClosed, type Row } from './db.ts'
@@ -153,15 +153,33 @@ export function board(db: Db, me: Row): Board {
   }
 }
 
+/** The Wrapped of everyone. Totals only add up what is shown, so that nothing left out can be worked out from them. */
+export function everyone(db: Db, base: Area[]): Everyone {
+  const n = (sql: string) => db.get(sql, EVENT_END)!.n as number
+  const tallied = (where: string) => sum(db.get(`SELECT sum(n) n, count(DISTINCT user_id) people FROM tally WHERE ${where}`))
+  const days = EVENT_DAYS.map(day => ({ day, n: sum(db.get('SELECT sum(n) n, count(*) people FROM smokes WHERE day = ?', day)) as number | null }))
+  const known = new Set(places(db, base).filter(p => !p.hidden).map(p => p.slug))
+  const spots = db.all("SELECT substr(what, 4) area, sum(n) n FROM tally WHERE what LIKE 'at:%' GROUP BY what HAVING count(*) >= 3 ORDER BY n DESC, what").map(r => ({ area: r.area as string, n: r.n as number }))
+  return {
+    people: n('SELECT count(*) n FROM users WHERE suspended = 0 AND created_at < ?'), groups: db.get('SELECT count(*) n FROM groups')!.n,
+    days, smoked: days.some(d => d.n !== null) ? days.reduce((all, d) => all + (d.n ?? 0), 0) : null,
+    spots: spots.filter(p => known.has(p.area)).slice(0, 3), checkins: spots.length ? spots.reduce((all, p) => all + p.n, 0) : null,
+    alerts: tallied("what = 'alert'"), coming: tallied("what = 'coming'"), meets: tallied("what = 'meet:host'"),
+    // Both sides of a pair are stored.
+    clinks: sum(db.get('SELECT count(*) / 2 n, count(DISTINCT user_id) people FROM met')),
+  }
+}
+
 export function wrapped(db: Db, userId: string, base: Area[]): Wrapped {
   const rows = db.all('SELECT what, n FROM tally WHERE user_id = ? ORDER BY n DESC, what', userId)
   const spots = rows.filter(r => r.what.startsWith('at:')).map(r => ({ area: r.what.slice(3) as string, n: r.n as number }))
   const known = new Set(places(db, base).map(p => p.slug)) // a deleted spot has no name to show, its check-ins still count
+  const met = collection(db, userId).met
   const count = (what: string) => (rows.find(r => r.what === what)?.n ?? 0) as number
   return {
     days: perDay(db, userId, EVENT_DAYS), spot: spots.find(s => known.has(s.area)) ?? null, checkins: spots.reduce((n, s) => n + s.n, 0),
-    alerts: count('alert'), coming: count('coming'), meets: count('meet:host') + count('meet:join'), met: collection(db, userId).met.length,
-    all: sum(db.get('SELECT sum(n) n, count(DISTINCT user_id) people FROM smokes WHERE day BETWEEN ? AND ?', EVENT_DAYS[0]!, EVENT_DAYS.at(-1)!)),
+    alerts: count('alert'), coming: count('coming'), meets: count('meet:host') + count('meet:join'), met: met.length,
+    lighters: met.slice(0, 5).map(p => p.skins[0]!), everyone: everyone(db, base),
   }
 }
 
