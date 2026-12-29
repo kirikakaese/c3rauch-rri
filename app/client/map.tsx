@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import halls from '../../halls.json' with { type: 'json' }
 import venue from './map.svg'
 import { MAP, type Place, type State } from '../shared/model.ts'
@@ -15,38 +15,65 @@ const Venue = ({ z }: { z: number }) => <>
 </>
 /** Pixel smoke, one puff per rect. */
 export const Smoke = ({ n }: { n: number }) => <g class="smoke">{Array.from({ length: n }, () => <rect x={-4} y={-4} width={8} height={8} />)}</g>
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
+/** Keeps the view inside the venue, in the middle where it is larger. */
+const within = (n: number, min: number, size: number, seen: number) => seen >= size ? min + size / 2 : clamp(n, min + seen / 2, min + size - seen / 2)
 /** As coarse as the numbers next to the map, so it says no more than they do. */
 const puffs = (n?: number | '1-2') => !n ? 0 : n === '1-2' ? 2 : n < 10 ? 4 : 7
-const Pin = ({ a, z, r = 9, cls = '', smoke = 0, onClick }: { a: Place; z: number; r?: number; cls?: string; smoke?: number; onClick?: () => void }) =>
+const Pin = ({ a, z, r = 9, cls = '', smoke = 0, flag, onClick }: { a: Place; z: number; r?: number; /** Time of the next meetup. */ flag?: string; cls?: string; smoke?: number; onClick?: () => void }) =>
   <g class={`pin ${a.hidden ? 'off ' : ''}${cls}`} transform={`translate(${a.x} ${MAP.top - a.y})`} onClick={onClick}>
     <title>{areaName(a)}</title>{smoke > 0 && <g transform={`scale(${z})`}><Smoke n={smoke} /></g>}{onClick && <circle class="hit" r={16 * z} />}<circle r={r * z} /><text dy={3.6 * z} font-size={(num(a).length > 2 ? 8 : 10) * z}>{num(a)}</text>
+    {flag && <g class="flag" transform={`translate(0 ${(r + 2.5) * z}) scale(${z})`}><path d="M-3 0 0-3.5 3 0H15V12H-15V0Z" /><text y={9.4} font-size={10}>{flag}</text></g>}
   </g>
 
 // The part with the official areas. The rest of the venue only shows once a spot is there.
 const CORE = { x: 94, y: 114, w: 434, h: 332 }
 /** The venue with its smoking areas. Tapping is a shortcut: every use has a list or select next to it.
  *  Pinch, mouse wheel and buttons zoom. One finger scrolls the page until the map has been zoomed, then it moves the map. */
-export function VenueMap({ selected, counts, onPick, close = false, places = areas }: { selected?: string; counts: State['counts']; onPick: (slug: string) => void; close?: boolean; places?: Place[] }) {
+export function VenueMap({ selected, counts, onPick, close = false, full = false, flags = {}, places = areas }: { /** Fills its box and glides to the selected place. */ full?: boolean; flags?: Record<string, string>; selected?: string; counts: State['counts']; onPick: (slug: string) => void; close?: boolean; places?: Place[] }) {
   const s = places.find(a => a.slug === selected)
   const core = places.every(a => a.x > CORE.x && a.x < CORE.x + CORE.w && MAP.top - a.y > CORE.y && MAP.top - a.y < CORE.y + CORE.h) ? CORE : MAP
-  const box = close ? { x: s ? s.x - 60 : core.x, y: s ? MAP.top - s.y - 36 : core.y, w: 120, h: 72 } : core
+  const [size, setSize] = useState({ w: 390, h: 780 }), home = useRef(s)
+  // Cards cover the lower part, so the place sits above the middle.
+  const at = (p: Place, w: number) => ({ x: within(p.x, MAP.x, MAP.w, w), y: MAP.top - p.y + w * size.h / size.w * .1 })
+  const start = () => { const w = size.w * .4, h = size.h * .4, m = home.current ? at(home.current, w) : { x: MAP.x + MAP.w / 2, y: MAP.y + MAP.h / 2 }; return { x: m.x - w / 2, y: m.y - h / 2, w, h } }
+  const box = full ? start() : close ? { x: s ? s.x - 60 : core.x, y: s ? MAP.top - s.y - 36 : core.y, w: 120, h: 72 } : core
   const [view, setView] = useState<{ x: number; y: number; w: number } | null>(null) // x and y are the middle
   const { x, y, w } = view ?? { x: box.x + box.w / 2, y: box.y + box.h / 2, w: box.w }
-  const h = w * box.h / box.w, z = Math.min(1.5, (close ? .42 : 1.3) * w / (close ? 120 : CORE.w))
+  const h = w * box.h / box.w, z = Math.min(1.5, full ? 1.8 * w / size.w : (close ? .42 : 1.3) * w / (close ? 120 : CORE.w))
   const svg = useRef<SVGSVGElement>(null), fingers = useRef(new Map<number, Point>()), moved = useRef(false)
   useEffect(() => { if (close) setView(null) }, [selected])
+  useLayoutEffect(() => {
+    if (!full) return
+    const watch = new ResizeObserver(([e]) => setSize({ w: e!.contentRect.width || 390, h: e!.contentRect.height || 780 }))
+    watch.observe(svg.current!)
+    return () => watch.disconnect()
+  }, [])
+  const glide = useRef(0), first = useRef(true)
+  useEffect(() => {
+    if (first.current) { first.current = false; return }
+    if (!full || !s) return
+    const to = at(s, w), began = performance.now(), still = matchMedia('(prefers-reduced-motion:reduce)').matches
+    const step = (now: number) => {
+      const p = still ? 1 : Math.min(1, Math.max(0, now - began) / 300), e = 1 - (1 - p) ** 3
+      setView({ x: x + (to.x - x) * e, y: y + (to.y - y) * e, w })
+      if (p < 1) glide.current = requestAnimationFrame(step)
+    }
+    glide.current = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(glide.current)
+  }, [selected])
+  const reset = () => setView(full && s ? { ...at(s, box.w), w: box.w } : null)
 
-  const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
-  /** Keeps the view inside the venue, in the middle where it is larger. */
-  const within = (n: number, min: number, size: number, seen: number) => seen >= size ? min + size / 2 : clamp(n, min + seen / 2, min + size - seen / 2)
   /** Shows `scale` times as much of the venue and moves what was at `from` on the screen to `to`. */
   const change = (scale: number, from?: Point, to = from) => {
     const r = svg.current!.getBoundingClientRect(), mx = r.x + r.width / 2, my = r.y + r.height / 2
     const next = clamp(w * scale, 40, MAP.w), u = 1 / svg.current!.getScreenCTM()!.a, v = u * next / w
+    cancelAnimationFrame(glide.current)
     setView({
       w: next,
       x: within(x + ((from?.x ?? mx) - mx) * u - ((to?.x ?? mx) - mx) * v, MAP.x, MAP.w, next),
-      y: within(y + ((from?.y ?? my) - my) * u - ((to?.y ?? my) - my) * v, MAP.y, MAP.h, next * box.h / box.w),
+      y: full ? clamp(y + ((from?.y ?? my) - my) * u - ((to?.y ?? my) - my) * v, MAP.y, MAP.y + MAP.h + 60)
+        : within(y + ((from?.y ?? my) - my) * u - ((to?.y ?? my) - my) * v, MAP.y, MAP.h, next * box.h / box.w),
     })
   }
   const grip = () => {
@@ -63,7 +90,7 @@ export function VenueMap({ selected, counts, onPick, close = false, places = are
     const last = fingers.current.get(e.pointerId)
     if (!last) return
     if (!e.buttons) return void up(e)
-    if (fingers.current.size === 1 && !view && e.pointerType === 'touch') return
+    if (fingers.current.size === 1 && !view && !full && e.pointerType === 'touch') return
     if (!moved.current && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6) return // still a tap
     if (!moved.current) { moved.current = true; svg.current!.setPointerCapture(e.pointerId) }
     const from = grip()
@@ -73,14 +100,14 @@ export function VenueMap({ selected, counts, onPick, close = false, places = are
   }
   const pinch = (e: TouchEvent) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault() } // or the page scrolls along
   return <>
-    <svg ref={svg} class={`map${view ? ' free' : ''}`} viewBox={`${x - w / 2} ${y - h / 2} ${w} ${h}`} preserveAspectRatio={`xMidYMid ${close ? 'slice' : 'meet'}`} role="img" aria-label={t('map_label')}
+    <svg ref={svg} class={`map${view || full ? ' free' : ''}`} viewBox={`${x - w / 2} ${y - h / 2} ${w} ${h}`} preserveAspectRatio={`xMidYMid ${close ? 'slice' : 'meet'}`} role="img" aria-label={t('map_label')}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onTouchStart={pinch} onTouchMove={pinch}
       onWheel={e => { e.preventDefault(); change(Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -100, 100) * (e.ctrlKey ? .01 : .003)), { x: e.clientX, y: e.clientY }) }}>
       <Venue z={z} />
-      {places.map(a => <Pin key={a.slug} a={a} z={z} smoke={puffs(counts[a.slug])} r={a.slug === selected ? 12 : 9} cls={a.slug === selected ? 'sel' : counts[a.slug] || num(a) === '?' ? 'on' : ''} onClick={() => { if (!moved.current) onPick(a.slug) }} />)}
+      {places.map(a => <Pin key={a.slug} a={a} z={z} flag={flags[a.slug]} smoke={puffs(counts[a.slug])} r={a.slug === selected ? 12 : 9} cls={a.slug === selected ? 'sel' : counts[a.slug] || num(a) === '?' ? 'on' : ''} onClick={() => { if (!moved.current) onPick(a.slug) }} />)}
     </svg>
     {(!close || view) && <div class="zoom">
-      {view && <button type="button" class="round" aria-label={t('zoom_reset')} onClick={() => setView(null)}><Icon name="undo" size={20} /></button>}
+      {view && (!full || Math.abs(w - box.w) > 1) && <button type="button" class="round" aria-label={t('zoom_reset')} onClick={reset}><Icon name="undo" size={20} /></button>}
       <button type="button" class="round" aria-label={t('zoom_less')} disabled={w >= MAP.w} onClick={() => change(1.6)}><Icon name="minus" size={20} /></button>
       <button type="button" class="round" aria-label={t('zoom_in')} disabled={w <= 40} onClick={() => change(1 / 1.6)}><Icon name="plus" size={20} /></button>
     </div>}

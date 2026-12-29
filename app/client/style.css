@@ -181,14 +181,13 @@ button.row:hover,a.row:hover{background:color-mix(in srgb,var(--key) 18%,var(--b
 .end{display:grid;gap:.375rem;text-align:right;flex:none}
 
 .map{display:block;width:100%;height:100%}
-.venue,.mapbox{position:relative}
+.mapbox{position:relative}
 .map{touch-action:pan-y}
 .map.free{touch-action:none;cursor:grab}
 .map.free:active{cursor:grabbing}
 .zoom{position:absolute;right:.5rem;bottom:.5rem;display:flex;gap:.375rem}
 .zoom .round,.place .round{background:var(--bg);border:2px solid var(--key);color:var(--key)}
 .mapbox{height:13rem;overflow:hidden;background:var(--bg)}
-.venue{aspect-ratio:434/332;max-height:50dvh;width:calc(100% + 2rem);margin:calc(-1.25rem - env(safe-area-inset-top)) -1rem 1.5rem;overflow:hidden}
 .map text{fill:var(--text);font-family:Jersey,Hack,sans-serif;font-size-adjust:.56;paint-order:stroke;stroke:#031202cc;stroke-width:3px;stroke-linejoin:round;text-anchor:middle;pointer-events:none}
 .pin{fill:var(--bg);stroke:var(--key);cursor:pointer}
 .pin.on{fill:var(--hot);stroke:var(--bg)}
@@ -300,7 +299,6 @@ footer .plain:hover{background:none;text-decoration:underline}
 /* Installed, there is no browser button for it. */
 .installed{display:none}
 @media (display-mode:standalone){.installed{display:grid}}
-:is(.offline+.update-bar:empty,.update-bar:not(:empty))+.defs+main .venue{margin-top:-1.25rem}
 .toasts{position:fixed;inset:auto 0 calc(5rem + env(safe-area-inset-bottom));width:100%;border:0;background:none;padding:0 1rem;pointer-events:none}
 .toast{--edge:#7eae83;pointer-events:auto;max-width:38rem;margin:0 auto;background:var(--edge);color:var(--bg);padding:.375rem .375rem .375rem 1rem;display:flex;align-items:center;justify-content:space-between;gap:1rem}
 .toast button{border-color:var(--bg);color:var(--bg)}
@@ -513,12 +511,46 @@ details form{margin-top:1rem}
 .news .new:not(.update){border-left-width:.75rem}
 nav a[aria-current] .badge{background:var(--bg);color:var(--key)}
 
+/* The map page: map edge to edge, one card per spot over its lower part. */
+.explore{position:fixed;inset:0 0 calc(3.75rem + env(safe-area-inset-bottom));z-index:1;overflow:hidden;background:var(--bg);--meet:#c9a2f2}
+.offline~main .explore,.update-bar:not(:empty)~main .explore{top:4rem}
+.explore>.chips{position:absolute;top:calc(.75rem + env(safe-area-inset-top));left:1rem}
+.explore .pick span{min-height:2.75rem;background:var(--bg);border-color:var(--key);color:var(--key)}
+.explore .by-meets span{border-color:var(--meet);color:var(--meet)}
+.explore .by-meets input:checked+span{background:var(--meet);border-color:var(--meet)}
+.explore .zoom{top:calc(.75rem + env(safe-area-inset-top));bottom:auto;flex-direction:column-reverse}
+.flag path{fill:var(--meet)}
+.map .pin .flag text{fill:var(--bg)}
+.deck{position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;gap:.625rem;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;padding:0 1.5rem 1rem;scrollbar-width:none;pointer-events:none}
+.deck>li{pointer-events:auto;flex:none;width:100%;max-width:24rem;max-height:50dvh;overflow-y:auto;scroll-snap-align:center;scroll-snap-stop:always;display:grid;gap:.5rem;padding:.5rem .625rem;border:2px solid var(--raised);background:var(--bg)}
+.deck>li.sel{border-color:var(--key)}
+.deck header{display:flex;align-items:center;gap:.75rem}
+.deck .num{width:auto;height:auto;border:0;background:none;color:var(--key);font-size:2.75rem;line-height:.75}
+.deck .num.on{color:var(--hot)}
+.deck header .plain,.meet .plain{flex:1;min-width:0;display:grid;justify-content:start;justify-items:start;gap:0;padding:0;text-align:left;color:var(--text)}
+.deck small{font-family:Hack,monospace;letter-spacing:0;color:var(--soft)}
+.deck .plain:hover{background:none}
+.deck button{min-height:2.75rem}
+.deck h2{display:flex;align-items:center;gap:.375rem;font-size:1.5rem;line-height:1}
+.deck h2 .icon{color:var(--key);transform:rotate(-90deg)}
+.deck [aria-expanded=true] .icon{transform:rotate(90deg)}
+.deck header .primary{padding-inline:.75rem}
+.deck>li>.hint{margin:0}
+.who-here{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.who-here button{padding:.25rem .625rem;font-size:1.125rem;color:var(--text);border-color:var(--raised);min-height:2.75rem}
+.who-here .lighter{height:2rem}
+.meet{display:flex;align-items:center;gap:.75rem;padding:.125rem .125rem .125rem .625rem;border:2px solid var(--meet)}
+.meet em{font:400 1.625rem/1 var(--jersey);color:var(--meet)}
+.meet b{font:400 1.25rem/1.1 var(--jersey)}
+.meet>button:not(.plain){--key:var(--meet);padding-inline:.75rem}
+.meet>.primary:hover{background:var(--key);border-color:var(--key)}
+
 /* Laptops: menu on the left, wider pages, the map next to its list. */
 @media(min-width:64rem){
 #root{max-width:44rem;padding-bottom:3rem}
 #root:has(nav){margin:0 0 0 15rem;max-width:none;padding:0 2.5rem 3rem}
 #root:has(nav)>*{max-width:44rem;margin-inline:auto}
-#root:has(nav)>main:is(:has(>.grid),:has(>.venue),:has(>.tall)){max-width:72rem}
+#root:has(nav)>main:is(:has(>.grid),:has(>.tall)){max-width:72rem}
 main{padding-top:2rem}
 #root>nav{inset:0 auto 0 0;width:15rem;max-width:none;margin:0;flex-direction:column;justify-content:flex-start;gap:.25rem;padding:2rem .75rem;border-top:0;border-right:2px solid var(--key)}
 nav .logo{display:block;padding:0 1rem 1.25rem}
@@ -528,17 +560,22 @@ nav .badge{position:static;margin-left:auto}
 #root>.toasts{max-width:none;margin:0;bottom:1.5rem;padding-left:16rem}
 .grid{grid-template-columns:repeat(auto-fill,minmax(10rem,1fr))}
 .chips.scroll{flex-wrap:wrap;margin-inline:0;padding-inline:0}
-main:has(>.venue),main:has(>.tall){display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:2.5rem;align-items:start}
-main:has(>.venue){grid-template-rows:auto auto auto 1fr}
+main:has(>.tall){display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:2.5rem;align-items:start}
 main:has(>.tall){grid-template-rows:repeat(6,auto) 1fr}
-main:has(>.venue)>*,main:has(>.tall)>*{grid-column:2}
+main:has(>.tall)>*{grid-column:2}
 main:has(>.tall)>.top{grid-column:1/-1}
-main>.venue,main>.tall{grid-column:1;grid-row:1/span 4;position:sticky;top:2rem;width:100%;max-height:none;margin:0}
+main>.tall{grid-column:1;position:sticky;top:2rem;width:100%;max-height:none;margin:0}
 main>.tall{grid-row:2/span 6}
 dialog:has(.place){max-width:60rem}
 #root:has(nav)>.update-bar{max-width:none;margin-inline:-2.5rem;padding-inline:2.5rem}
-.update-bar:not(:empty)~main>:is(.venue,.tall){top:5.5rem}
-:is(.offline+.update-bar:empty,.update-bar:not(:empty))+.defs+main .venue{margin-top:0}
+.update-bar:not(:empty)~main>.tall{top:5.5rem}
+.explore{left:15rem;bottom:0}
+.explore .map{width:calc(100% - 25rem)}
+.explore .zoom{right:26rem}
+.deck{inset:0 0 0 auto;width:25rem;flex-direction:column;align-items:stretch;overflow:hidden auto;padding:1rem;border-left:2px solid var(--key);background:var(--bg)}
+.deck>li{width:auto;max-width:none;max-height:none;overflow:visible}
+.deck h2 .icon{transform:rotate(90deg)}
+.deck [aria-expanded=true] .icon{transform:rotate(-90deg)}
 form:has(>div>.place){grid-template-columns:minmax(0,3fr) minmax(0,2fr);grid-template-rows:repeat(7,auto) 1fr;column-gap:1.5rem}
 form:has(>div>.place)>*{grid-column:2}
 form>div:has(>.place){grid-column:1;grid-row:1/span 8}

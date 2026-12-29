@@ -236,12 +236,12 @@ try {
 
   // The map zooms with two fingers around the point between them, then one finger moves it. A tap still picks an area.
   {
-    const box = () => a.page.locator('.venue .map').evaluate(m => m.viewBox.baseVal.width)
-    const pin = n => a.page.locator('.venue .pin', { has: a.page.locator(`text="${n}"`) }).evaluate(g => { const r = g.querySelector('.hit').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
+    const box = () => a.page.locator('.explore .map').evaluate(m => m.viewBox.baseVal.width)
+    const pin = n => a.page.locator('.explore .pin', { has: a.page.locator(`text="${n}"`) }).evaluate(g => { const r = g.querySelector('.hit').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
     const near = (p, q, what) => assert.ok(Math.hypot(p.x - q.x, p.y - q.y) < 3, `${what}: ${JSON.stringify([p, q])}`)
     const touch = await a.ctx.newCDPSession(a.page)
     const send = (type, ...points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) })
-    const whole = await box(), at = await pin(3), { x, y } = at
+    const chosen = await a.page.locator('.deck .sel').getAttribute('data-spot'), whole = await box(), at = await pin(3), { x, y } = at
     await send('touchStart', [x - 20, y], [x + 20, y])
     for (const d of [30, 40, 50, 60]) await send('touchMove', [x - d, y], [x + d, y])
     await send('touchEnd')
@@ -252,24 +252,33 @@ try {
     for (const d of [10, 25, 40]) await send('touchMove', [x + d, y + d])
     await send('touchEnd')
     near(await pin(3), { x: x + 40, y: y + 40 }, 'one finger moves the zoomed map')
-    assert.equal(await a.page.getByRole('dialog').count(), 0, 'dragging picks nothing')
+    assert.equal(await a.page.locator('.deck .sel').getAttribute('data-spot'), chosen, 'dragging picks nothing')
     await a.shot('areas-zoomed')
     await a.page.waitForTimeout(700) // the browser takes a touch right after a quick drag as stopping the drag, not as a tap
     await a.page.touchscreen.tap(x + 40, y + 40)
-    await a.page.getByRole('dialog').waitFor()
-    await a.page.keyboard.press('Escape')
+    await a.page.locator('.deck .sel', { hasText: 'Bereich 3' }).waitFor()
+    await a.page.waitForTimeout(700)
+    // Swiping to the next card selects it and takes the map along.
+    const before = await pin(4), cards = await a.page.locator('.deck').boundingBox(), row = cards.y + cards.height - 40
+    await send('touchStart', [330, row])
+    for (const d of [20, 60, 110, 160, 210]) { await send('touchMove', [330 - d, row]); await a.page.waitForTimeout(16) }
+    await send('touchEnd')
+    await a.page.locator('.deck .sel', { hasText: 'Bereich 4' }).waitFor()
+    await a.page.waitForTimeout(700)
+    const after = await pin(4)
+    assert.ok(Math.hypot(after.x - before.x, after.y - before.y) > 10 && Math.abs(after.x - 195) < 40, `the map follows the card: ${JSON.stringify([before, after])}`)
+    await a.shot('areas-swiped')
     await a.tap('Ausschnitt zurücksetzen')
     assert.equal(await box(), whole)
-    await a.tap('Weiter weg')
-    await a.tap('Weiter weg')
-    assert.ok(await a.page.locator('.venue .map').evaluate(m => m.viewBox.baseVal.x <= 90 && m.viewBox.baseVal.x + m.viewBox.baseVal.width >= 786), 'zoomed out, the whole venue fits')
+    for (let i = 0; i < 4; i++) await a.tap('Weiter weg')
+    assert.ok(await a.page.locator('.explore .map').evaluate(m => m.viewBox.baseVal.x <= 90 && m.viewBox.baseVal.x + m.viewBox.baseVal.width >= 786), 'zoomed out, the whole venue fits')
     await a.shot('areas-whole')
     await a.tap('Ausschnitt zurücksetzen')
-    const mouse = await pin(8)
+    const mouse = await pin(4)
     await a.page.mouse.move(mouse.x, mouse.y)
     await a.page.mouse.wheel(0, -300)
-    await a.page.waitForFunction(w => document.querySelector('.venue .map').viewBox.baseVal.width < w, whole)
-    near(await pin(8), mouse, 'the wheel zooms around the pointer')
+    await a.page.waitForFunction(w => document.querySelector('.explore .map').viewBox.baseVal.width < w, whole)
+    near(await pin(4), mouse, 'the wheel zooms around the pointer')
     await a.tap('Ausschnitt zurücksetzen')
   }
 
@@ -654,7 +663,7 @@ try {
   await c.page.getByLabel(/^Kürzel/).fill('3a')
   assert.equal(await c.page.getByLabel(/^Name auf Deutsch/).inputValue(), 'Bereich 3a')
   await c.page.keyboard.press('Escape')
-  await a.page.locator('.tiles .num', { hasText: 'HOF' }).waitFor()
+  await a.page.locator('.deck .num', { hasText: 'HOF' }).waitFor()
   await a.shot('areas-code')
   await c.page.getByRole('button', { name: /Innenhof/ }).click()
   await c.tap('Von der Karte nehmen')

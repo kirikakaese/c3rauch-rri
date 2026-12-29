@@ -68,5 +68,12 @@
   { "version": "2.6.1", "title": "Meetups on Home", "body": [
     "- Open meetups now also show up on Home while you are checked in, above the people.",
     "- Your own meetup is on Home too, with everyone who is coming."
+  ] },
+  { "version": "2.7", "title": "The map is the main thing", "body": [
+    "- The map now fills the whole page. The boxes are gone.",
+    "- Meetups are on the map too: a purple tag at the spot shows when the next one starts.",
+    "- Swipe through the cards at the bottom and the map moves along, or tap a spot to get its card.",
+    "- Join the next meetup or check in right on the card. Tap a card to see who is there and everything that is planned.",
+    "- Filter by people or meetups at the top."
   ] }
 ]

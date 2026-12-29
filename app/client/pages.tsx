@@ -181,23 +181,66 @@ export function Now() {
   </>
 }
 
+/** A meetup on the card of its spot. Tapping "Coming" again takes it back. */
+function MeetRow({ a, day }: { a: Alert; /** Only when it is not today. */ day: string }) {
+  const { checkin } = useState$(), { run } = useUi(), now = useNow(), coming = a.myAnswer === 'coming'
+  return <div class="meet"><em>{time(a.startsAt)}</em>
+    <button class="plain" onClick={() => go('/p/' + a.sender.id)}><b>{a.mine ? t('plan_mine') : a.sender.handle}</b>
+      <small>{[day, a.groupName, a.coming ? t(a.coming === 1 ? 'one_coming' : 'n_coming', { n: a.coming }) : t('alert_waiting')].filter(Boolean).join(', ')}</small></button>
+    {!a.mine && !isThere(a, checkin, now) && <button class={coming ? 'primary' : ''} aria-pressed={coming} onClick={() => run(() => api('PUT', `/alerts/${a.id}/answer`, { answer: (coming ? 'no' : 'coming') satisfies Answer }))}>{t('a_coming')}</button>}</div>
+}
+
+/** The map fills the page. Every spot has a slim card below: swiping them moves the map, tapping a pin brings its card, tapping a card opens it. */
 export function Areas() {
-  const { counts, me } = useState$(), [open, setOpen] = useState(''), [suggesting, setSuggesting] = useState(false)
-  const order = [...areas].sort((a, b) => (counts[b.slug] === '1-2' ? 1 : Number(counts[b.slug])) - (counts[a.slug] === '1-2' ? 1 : Number(counts[a.slug])))
-  return <>
-    <div class="venue"><VenueMap selected={open} counts={counts} onPick={setOpen} /></div>
-    <h1>{t('areas_title')}</h1>
-    {areas.length ? <p class="hint">{t('areas_note')}</p> : <NoAreas />}
-    <ul class="rows tiles">{order.map(a => <li class="area">
-      <button class="row" onClick={() => setOpen(a.slug)}><i class={counts[a.slug] ? 'num on' : 'num'}>{num(a)}</i>
-        <span><b>{areaName(a)}</b><small>{areaWhere(a)}</small></span><em>{counts[a.slug] ? t('people_here', { n: counts[a.slug]! }) : t('nobody_here')}</em></button>
-      <a class="round" href={a.c3nav_url} target="_blank" rel="noreferrer" aria-label={`${t('route')}: ${areaName(a)}`}><Icon name="route" /></a>
-    </li>)}</ul>
-    <div class="stack"><button onClick={() => setSuggesting(true)}><Icon name="pin" />{t('spot_new')}</button>
-      {me.role && <Link class="button" to="/admin/map"><Icon name="map" />{t('ed_title')}</Link>}</div>
+  const s = useState$(), now = useNow(), [checking, setChecking] = useState(''), [suggesting, setSuggesting] = useState(false), [show, setShow] = useState('all'), [more, setMore] = useState('')
+  const [open, setOpen] = useState(() => s.checkin?.area ?? areas.find(a => s.counts[a.slug])?.slug ?? '')
+  const deck = useRef<HTMLUListElement>(null), settled = useRef(0)
+  const meets = [...s.alerts, ...s.nearby].filter(a => a.planned).sort((a, b) => a.startsAt - b.startsAt)
+  const day = (a: Alert) => a.startsAt - now < 20 * 3600_000 ? '' : new Date(a.startsAt).toLocaleDateString(lang, { weekday: 'short' })
+  const busy = areas.filter(a => s.counts[a.slug]), planned = areas.filter(a => meets.some(m => m.area === a.slug))
+  const wanted = show === 'people' ? busy : show === 'meets' ? planned : areas, spots = wanted.length ? wanted : areas
+  const selected = spots.find(a => a.slug === open)?.slug ?? spots[0]?.slug
+  const bring = (slug: string | undefined, behavior: ScrollBehavior) => document.getElementById('spot-' + slug)?.scrollIntoView({ behavior, inline: 'center', block: 'nearest' })
+  useLayoutEffect(() => bring(selected, 'instant'), [spots.map(a => a.slug).join()])
+  const pick = (slug: string) => { setOpen(slug); bring(slug, matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth') }
+  // The card in the middle once the swipe has come to rest. On a laptop the cards are a list and do not swipe.
+  const swiped = () => {
+    clearTimeout(settled.current)
+    settled.current = window.setTimeout(() => {
+      const el = deck.current
+      if (!el || el.scrollWidth <= el.clientWidth) return
+      const off = (c: HTMLElement) => Math.abs(c.offsetLeft + c.offsetWidth / 2 - el.scrollLeft - el.clientWidth / 2)
+      const slug = ([...el.children] as HTMLElement[]).reduce((a, b) => off(b) < off(a) ? b : a).dataset.spot
+      if (slug) setOpen(slug)
+    }, 90)
+  }
+  return <div class="explore">
+    <h1 class="sr">{t('areas_title')}</h1>
+    <VenueMap full places={spots} selected={selected} counts={s.counts} onPick={pick} flags={Object.fromEntries(planned.map(a => { const next = meets.find(m => m.area === a.slug)!; return [a.slug, day(next) || time(next.startsAt)] }))} />
+    {areas.length > 0 && <div class="chips" role="group" aria-label={t('filters')}>{([['all', t('all'), 1], ['people', t('map_people'), busy.length], ['meets', t('plans'), planned.length]] as const).map(([k, label, n]) =>
+      <label class={'pick by-' + k} key={k}><input type="radio" name="show" checked={show === k} disabled={!n} onChange={() => setShow(k)} /><span>{label}</span></label>)}</div>}
+    <ul class="deck" ref={deck} onScroll={swiped} aria-label={t('areas_title')}>
+      {spots.map(a => {
+        const people = s.people.filter(p => p.area === a.slug && p.expiresAt > now), here = s.checkin?.kind === 'here' && s.checkin.area === a.slug && s.checkin.expiresAt > now
+        const planned = meets.filter(m => m.area === a.slug), big = more === a.slug, count = s.counts[a.slug] ? t('people_here', { n: s.counts[a.slug]! }) : t('nobody_here')
+        return <li key={a.slug} id={'spot-' + a.slug} data-spot={a.slug} class={a.slug === selected ? 'sel' : ''}>
+          <header><i class={s.counts[a.slug] ? 'num on' : 'num'}>{num(a)}</i>
+            <button class="plain" aria-expanded={big} onClick={() => { if (a.slug !== selected) pick(a.slug); setMore(big ? '' : a.slug) }}><h2>{areaName(a)}<Icon name="next" size={18} /></h2>
+              <small>{[count, planned.length > 1 && `${t('plans')}: ${planned.length}`].filter(Boolean).join(', ')}</small></button>
+            {here ? <b>{t('here_now')}</b> : <button class="primary" onClick={() => setChecking(a.slug)}>{t('checkin')}</button>}</header>
+          {big && <><small>{areaWhere(a)}</small>
+            {people.length > 0 && <div class="who-here">{people.slice(0, 6).map(p => <button key={p.id} onClick={() => go('/p/' + p.id)}><Lighter of={p} lit={p.kind === 'here'} fuel={fuelOf(p, now)} />{p.handle}</button>)}</div>}</>}
+          {planned.slice(0, big ? undefined : 1).map(m => <MeetRow key={m.id} a={m} day={day(m)} />)}
+          {big && <a class="button wide" href={a.c3nav_url} target="_blank" rel="noreferrer"><Icon name="route" />{t('route')}</a>}
+        </li>
+      })}
+      <li key="more"><h2>{t('map_more')}</h2>{areas.length ? <p class="hint">{t('areas_note')}</p> : <NoAreas />}
+        <div class="stack"><button onClick={() => setSuggesting(true)}><Icon name="pin" />{t('spot_new')}</button>
+          {s.me.role && <Link class="button" to="/admin/map"><Icon name="map" />{t('ed_title')}</Link>}</div></li>
+    </ul>
     {suggesting && <SuggestDialog onClose={() => setSuggesting(false)} />}
-    {open && <CheckinDialog key={open} kind="here" area={open} onClose={() => setOpen('')} />}
-  </>
+    {checking && <CheckinDialog key={checking} kind="here" area={checking} onClose={() => setChecking('')} />}
+  </div>
 }
 
 export function AreaLanding({ slug }: { slug: string }) {
