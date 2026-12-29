@@ -1,10 +1,8 @@
 import phone from './40c3/Box_BTX.svg?raw'
 import eyes from './40c3/Box_Eyes.svg?raw'
-import friends from './40c3/Box_Friends.svg?raw'
 import trojan from './40c3/Box_Trojan.svg?raw'
 import post from './40c3/Chaospost.svg?raw'
 import skyline from './40c3/Pattern0.svg?raw'
-import scope from './40c3/Pattern_Oscilloscope.svg?raw'
 import star from './40c3/Star.svg?raw'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -89,11 +87,12 @@ export function Goodbye() {
 
 /** The lighters of everyone I clinked with. */
 export function CollectionPage() {
-  const { run } = useUi(), [c, setC] = useState<Collection | null>(null), { closed } = useState$(), [open, setOpen] = useState<Collection['met'][number] | null>(null)
+  const { run } = useUi(), [c, setC] = useState<Collection | null>(null), { closed, me } = useState$(), [open, setOpen] = useState<Collection['met'][number] | null>(null)
   useEffect(() => { void run(async () => setC(await api('GET', '/collection'))) }, [])
   return <><header class="top"><Link class="round" to="/me" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('coll')}</h1></header>
     {!c ? <p>{t('loading')}</p> : <>
-      <section class="card count"><p><b>{c.met.length}</b> {t('coll_of', { n: c.total })}</p><p>{t('coll_skins', { n: c.met.reduce((n, p) => n + p.skins.length, 0) })}</p></section>
+      <Ground lit={c.met.length > 0}>{c.met.length ? c.met.slice(0, 7).map(p => <Lighter key={p.id} of={{ handle: p.handle, lighter: p.skins[0]! }} lit />) : <Lighter of={me} fuel={1} />}</Ground>
+      <p class="most"><b>{c.met.length}</b> <span>{t('coll_of', { n: c.total })}<small>{t('coll_skins', { n: c.met.reduce((n, p) => n + p.skins.length, 0) })}</small></span></p>
       {c.met.length ? <ul class="grid folders">{c.met.map(p => <li key={p.id}><button class="folder" onClick={() => setOpen(p)}><b>{p.handle}</b>
         <span>{p.skins.slice(0, 3).reverse().map(s => <Lighter key={s} of={{ handle: p.handle, lighter: s }} />)}</span><small>{t(p.skins.length === 1 ? 'coll_one' : 'coll_n', { n: p.skins.length })}</small></button></li>)}</ul>
         : <p class="empty">{t(closed ? 'coll_none' : 'coll_empty')}</p>}
@@ -311,15 +310,29 @@ function NameForm({ value = '', button, onSave }: { value?: string; button: stri
   </form>
 }
 
+type Member = Profile & { owner: boolean }
+/** Lighters on the ground in front of the skyline. */
+const Ground = ({ children, lit }: { children: ComponentChildren; lit?: boolean }) => <div class={lit ? 'ground lit' : 'ground'}><Art svg={skyline} cls="skyline" /><div>{children}</div></div>
+/** Only what this viewer may see anyway: someone hidden simply stays unlit. */
+const checkinOf = (s: State, m: Profile, now: number) => [m.id === s.me.id ? s.checkin : s.people.find(p => p.id === m.id)].find(c => c && c.kind === 'here' && c.expiresAt > now)
+const callGroup = (id: string) => { localStorage.setItem('alert-group', id); go('/alert') }
+const CallBell = ({ id, name }: { id: string; name: string }) => <button class="ring" aria-label={t('group_call', { name })} onClick={() => callGroup(id)}><Icon name="alarm" size={24} /></button>
+
 export function Groups() {
-  const { groups, me } = useState$(), { run } = useUi()
+  const s = useState$(), { groups, me } = s, { run } = useUi(), now = useNow(), [who, setWho] = useState<Record<string, Member[]>>({}), [adding, setAdding] = useState(false)
+  useEffect(() => { void run(async () => setWho(await api('GET', '/groups'))) }, [s])
+  const form = <NameForm button={t('group_create')} onSave={name => run(async () => go('/groups/' + (await api('POST', '/groups', { name })).id))} />
   return <>
-    <h1>{t('groups_title')}</h1>
-    <Art svg={friends} cls="friends" />
-    {groups.length ? <ul class="rows cards">{groups.map(g => <Row icon="users" label={g.name} to={'/groups/' + g.id} value={[g.owner && t('owner'), g.muted && t('muted')].filter(Boolean).join(', ')} />)}</ul>
-      : <div class="lonely"><Lighter of={me} fuel={1} /><p>{t('groups_empty')}</p></div>}
-    <section class="card"><h2>{t('group_new')}</h2><NameForm button={t('group_create')} onSave={name => run(async () => go('/groups/' + (await api('POST', '/groups', { name })).id))} /></section>
+    <header class="top"><h1>{t('groups_title')}</h1>{groups.length > 0 && <button class="round" aria-label={t('group_new')} onClick={() => setAdding(true)}><Icon name="plus" size={26} /></button>}</header>
+    {groups.length ? <ul class="crews">{groups.map(g => {
+      const all = (who[g.id] ?? []).map(m => ({ m, c: checkinOf(s, m, now) })).sort((a, b) => +!!b.c - +!!a.c), out = all.filter(x => x.c).length
+      return <li key={g.id}><header><Link to={'/groups/' + g.id}><b>{g.name}</b>
+        <small>{[out ? t('group_outside', { n: out, max: all.length }) : t('group_inside'), g.owner && t('owner'), g.muted && t('muted')].filter(Boolean).join(', ')}</small></Link><CallBell id={g.id} name={g.name} /></header>
+        <Ground lit={out > 0}>{all.slice(0, 6).map(({ m, c }) => <Lighter key={m.id} of={m} lit={!!c} fuel={c ? fuelOf(c, now) : .75} />)}{all.length > 6 && <b>+{all.length - 6}</b>}</Ground></li>
+    })}</ul>
+      : <><div class="lonely"><Lighter of={me} fuel={1} /><p>{t('groups_empty')}</p></div><section class="card"><h2>{t('group_new')}</h2>{form}</section></>}
     {groups.length > 0 && <PushHint />}
+    {adding && <Dialog title={t('group_new')} onClose={() => setAdding(false)}>{form}</Dialog>}
   </>
 }
 
@@ -333,7 +346,7 @@ function ShareLink({ url, children }: { url: string; children?: ComponentChildre
 const InviteDialog = ({ onClose }: { onClose: () => void }) =>
   <Dialog title={t('invite_app')} onClose={onClose}><p class="hint">{t('invite_app_hint')}</p><ShareLink url={location.origin + '/app/signup'} /></Dialog>
 
-type GroupInfo = { id: string; name: string; owner: boolean; members: (Profile & { owner: boolean })[]; invite: { token: string } | null }
+type GroupInfo = { id: string; name: string; owner: boolean; members: Member[]; invite: { token: string } | null }
 export function Group({ id }: { id: string }) {
   const s = useState$(), { run } = useUi(), now = useNow()
   const [g, setG] = useState<GroupInfo | null>(null), [dialog, setDialog] = useState<'invite' | 'rename' | null>(null)
@@ -344,13 +357,12 @@ export function Group({ id }: { id: string }) {
   const act = (method: string, path: string, json?: unknown, done?: string) => run(async () => { await api(method, `/groups/${id}${path}`, json); await load() }, done)
   const away = (path: string) => run(async () => { await api('DELETE', `/groups/${id}${path}`); go('/groups', true) })
   const link = g.invite && `${location.origin}/app/i/${g.invite.token}`
-  // Only what this viewer may see anyway: someone hidden simply stays unlit.
-  const outside = (m: Profile) => [m.id === s.me.id ? s.checkin : s.people.find(p => p.id === m.id)].find(c => c && c.kind === 'here' && c.expiresAt > now)
+  const outside = (m: Profile) => checkinOf(s, m, now), out = g.members.filter(outside).length
   return <>
-    <header class="top"><Link class="round" to="/groups" label={t('back')}><Icon name="back" size={22} /></Link><h1>{g.name}</h1></header>
-    <ul class="shelf">{g.members.map(m => { const c = outside(m); return <li key={m.id}><button onClick={() => go(m.id === s.me.id ? '/me' : '/p/' + m.id)}>
-      <Lighter of={m} lit={!!c} fuel={c ? fuelOf(c, now) : .75} /><b>{m.handle}</b><RoleTag of={m} />{m.owner && <small>{t('owner')}</small>}</button></li> })}</ul>
-    <p class="hint">{t('group_outside', { n: g.members.filter(outside).length, max: g.members.length })}</p>
+    <header class="top"><Link class="round" to="/groups" label={t('back')}><Icon name="back" size={22} /></Link><h1>{g.name}</h1><CallBell id={id} name={g.name} /></header>
+    <p class="hint">{out ? t('group_outside', { n: out, max: g.members.length }) : t('group_inside')}</p>
+    <Ground lit={out > 0}><ul class="shelf">{g.members.map(m => { const c = outside(m); return <li key={m.id}><button onClick={() => go(m.id === s.me.id ? '/me' : '/p/' + m.id)}>
+      <Lighter of={m} lit={!!c} fuel={c ? fuelOf(c, now) : .75} /><b>{m.handle}</b><RoleTag of={m} />{m.owner && <small>{t('owner')}</small>}</button></li> })}</ul></Ground>
     <ul class="rows">
       {g.owner && <Row icon="qr" label={t('invite')} value={t('invite_hint')} onClick={() => setDialog('invite')} />}
       <Row icon="bell" label={t('group_alerts')} on={!muted} onClick={() => act('PUT', '/mute', { muted: !muted })} />
@@ -431,7 +443,7 @@ export function News() {
 
 export const Bars = ({ days, mark }: { days: Smokes['days']; mark?: string }) => {
   const max = Math.max(1, ...days.map(d => d.n))
-  return <ol class="bars">{days.map(d => <li key={d.day} class={d.day === mark ? 'now' : ''}><b>{d.n}</b><i style={{ height: `${d.n / max * 7}rem` }} /><small>{weekday(d.day)}</small></li>)}</ol>
+  return <ol class="bars">{days.map(d => <li key={d.day} class={d.day === mark ? 'now' : ''}><b>{d.n}</b><i class={d.n ? '' : 'none'} style={{ '--n': d.n / max }} /><small>{weekday(d.day)}</small></li>)}</ol>
 }
 
 function BoardTab() {
@@ -441,15 +453,18 @@ function BoardTab() {
   return <>
     <ul class="rows"><Row icon="users" label={t('board_on')} value={t('board_hint')} on={b.on} onClick={() => run(async () => setB(await api('PUT', '/me/board', { on: !b.on })))} /></ul>
     <section><Choice legend={t('board_by')} value={by} onChange={setBy} options={[{ value: 'meets', label: t('plans') }, { value: 'smokes', label: t('w_smoked') }]} />
-      {b[by].length ? <ol class="board">{b[by].map(p => <li key={p.id}><button class={p.me ? 'row me' : 'row'} onClick={() => go(p.me ? '/me' : '/p/' + p.id)}>
-        <i class="num">{p.rank}</i><span class="mini"><Lighter of={p} /></span><span><b>{p.handle} <RoleTag of={p} /></b>{p.me && <small>{t('board_you')}</small>}</span><em>{p.n}</em></button></li>)}</ol>
+      {b[by].length ? <><Ground lit><ol class="podium" aria-hidden="true">{[b[by][1], b[by][0], b[by][2]].map(p => p && <li key={p.id} class={'p' + p.rank}><b>{p.handle}</b><Lighter of={p} lit fuel={1} /><i>{p.rank}</i></li>)}</ol></Ground><ol class="board">{b[by].map(p => <li key={p.id}><button class={p.me ? 'row me' : 'row'} onClick={() => go(p.me ? '/me' : '/p/' + p.id)}>
+        <i class="num">{p.rank}</i><span class="mini"><Lighter of={p} /></span><span><b>{p.handle} <RoleTag of={p} /></b>{p.me && <small>{t('board_you')}</small>}</span><em>{p.n}</em></button></li>)}</ol></>
         : <p class="empty">{t('board_none')}</p>}
       <p class="hint">{t(by === 'meets' ? 'board_meets' : 'board_smokes')}</p></section>
   </>
 }
 
+/** Lighters that stand for the others in my largest round. */
+const COMPANY = ['pink.gold.heart', 'green.black.check', 'yellow.steel.label', 'black.copper.bolt', 'red.gold.dot'].map(lighter => ({ handle: '', lighter }))
+
 export function Stats() {
-  const { run } = useUi(), [tab, setTab] = useState<'smokes' | 'meets' | 'board'>('smokes'), [s, setS] = useState<Smokes | null>(null), [busy, setBusy] = useState(false)
+  const { me } = useState$(), { run } = useUi(), [tab, setTab] = useState<'smokes' | 'meets' | 'board'>('smokes'), [s, setS] = useState<Smokes | null>(null), [busy, setBusy] = useState(false)
   const act = async (method: string, json?: unknown, path = '/smokes') => {
     setBusy(true)
     await run(async () => setS(await api(method, path, json)))
@@ -457,26 +472,26 @@ export function Stats() {
   }
   useEffect(() => { void act('GET') }, [])
   if (!s) return <><h1>{t('stats')}</h1><p>{t('loading')}</p></>
-  const now = s.days.at(-1)!, w = s.wrapped, open = w.opensAt <= Date.now()
+  const now = s.days.at(-1)!, before = s.days.at(-2)!.n, diff = now.n && before ? now.n - before : null, w = s.wrapped, open = w.opensAt <= Date.now()
   const counting = <Row icon="gift" label={t('wrapped_on')} value={t('wrapped_hint')} on={w.on}
     onClick={() => (!w.on || confirm(t('wrapped_off_confirm'))) && void act('PUT', { on: !w.on }, '/me/wrapped')} />
   return <>
-    <header class="head"><h1>{t('stats')}</h1><Art svg={scope} /></header>
+    <h1>{t('stats')}</h1>
     <Choice legend={t('stats_show')} value={tab} onChange={setTab} options={[{ value: 'smokes', label: t('w_smoked') }, { value: 'meets', label: t('plans') }, { value: 'board', label: t('board') }]} />
     {tab === 'board' && <BoardTab />}
-    {tab === 'meets' && <><section><h2>{t('plans')}</h2><dl class="sums">
-      {([['m_hosted', s.meets.hosted], ['m_joined', s.meets.joined], ['m_most', s.meets.most], ['w_alerts', s.meets.alerts], ['w_coming', s.meets.coming]] as [Key, number][]).map(([k, n]) =>
+    {tab === 'meets' && <><section><Ground lit={s.meets.most > 0}>{Array.from({ length: Math.min(8, s.meets.most) || 1 }, (_, i) => <Lighter key={i} of={i ? COMPANY[i % COMPANY.length]! : me} lit={s.meets.most > 0} />)}</Ground>
+      <p class="most"><b>{s.meets.most}</b> {t('m_most')}</p><dl class="sums">
+      {([['m_hosted', s.meets.hosted], ['m_joined', s.meets.joined], ['w_alerts', s.meets.alerts], ['w_coming', s.meets.coming]] as [Key, number][]).map(([k, n]) =>
         <div key={k}><dt>{t(k)}</dt><dd>{n}</dd></div>)}</dl><p class="hint">{t('m_hint')}</p></section>
       {!w.on && <ul class="rows">{counting}</ul>}</>}
     {tab === 'smokes' && <>
-    <section class="card count">
-      <p aria-live="polite"><b>{now.n}</b> {t('smoked_today')}</p>
-      <div class="actions"><button class="primary" disabled={busy} onClick={() => act('POST', { n: 1 })}>{t('smoked_one')}</button>
-        <button aria-label={t('smoked_undo')} disabled={busy || !now.n} onClick={() => act('POST', { n: -1 })}><Icon name="minus" /></button></div>
-      <p class="hint">{t('smoked_consent')}</p>
+    <section class="today">
+      <p aria-live="polite"><b>{now.n}</b><span><strong>{t('smoked_today')}</strong>{diff !== null && <small>{diff ? t(diff > 0 ? 'more_than' : 'fewer_than', { n: Math.abs(diff) }) : t('same_as')}</small>}</span></p>
+      <div><button aria-label={t('smoked_undo')} disabled={busy || !now.n} onClick={() => act('POST', { n: -1 })}><Icon name="minus" size={24} /></button>
+        <button class="primary" aria-label={t('smoked_one')} disabled={busy} onClick={() => act('POST', { n: 1 })}><Icon name="plus" size={28} /></button></div>
     </section>
-    <section><h2>{t('last_days')}</h2>
-      <Bars days={s.days} mark={now.day} /></section>
+    <section class="pack" aria-label={t('last_days')}><Art svg={skyline} cls="skyline" /><Bars days={s.days} mark={now.day} /></section>
+    <p class="hint">{t('smoked_consent')}</p>
     <section><h2>{t('smoked_total')}</h2><dl class="sums">
       <div><dt>{t('you_total')}</dt><dd>{s.total}</dd></div>
       <div><dt>{t('all_today')}</dt><dd>{s.all.today ?? t('too_few')}</dd></div>
@@ -752,4 +767,4 @@ export function Admin() {
   </>
 }
 
-export const Privacy = () => <><h1>{t('privacy')}</h1><ul>{(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11'] as const).map(k => <li>{t(k)}</li>)}</ul></>
+export const Privacy = () => <><h1>{t('privacy')}</h1><ul class="told">{(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11'] as const).map(k => <li>{t(k)}</li>)}</ul></>

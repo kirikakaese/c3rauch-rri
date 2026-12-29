@@ -364,6 +364,9 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     changed()
     return c.json({ id })
   })
+  /** Everyone in each of my groups, for the scenes on the groups page. */
+  api.get('/groups', c => c.json(Object.fromEntries(db.all('SELECT group_id FROM group_members WHERE user_id = ?', c.get('user').id)
+    .map(g => [g.group_id, members(db, c.get('user'), g.group_id as string)]))))
   api.get('/groups/:id', c => {
     const g = group(c), owner = g.owner_id === c.get('user').id
     const invite = owner && db.get('SELECT token, expires_at AS expiresAt FROM invites WHERE group_id = ? AND expires_at > ?', g.id, Date.now())

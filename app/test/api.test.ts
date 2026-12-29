@@ -288,6 +288,16 @@ test('a profile page only opens for people who can see that person anyway', asyn
   assert.equal(await see(b, a), 404, 'suspended')
 })
 
+test('the groups page sees the members of my own groups, blocked people left out', async () => {
+  const { user, group } = setup()
+  const [a, b, blk, other] = ['a1', 'b1', 'blk', 'other'].map(user) as any[], g = await group(a, b, blk)
+  await group(other)
+  await a.do('POST', '/blocks', { userId: blk.id })
+  const { body } = await a.do('GET', '/groups')
+  assert.deepEqual(Object.keys(body), [g.id])
+  assert.deepEqual(body[g.id].map((m: any) => m.handle), ['a1', 'b1'])
+})
+
 test('alerts reach unmuted members only and are limited under parallel requests', async () => {
   const { db, user, group, pushed } = setup()
   const [a, b, muted, quiet, out, blk] = ['a1', 'b1', 'muted', 'quiet', 'out', 'blk'].map(user) as any[]

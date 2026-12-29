@@ -90,5 +90,15 @@
     "- Your badge from every event stays yours, with your lighter and your numbers. The collection is on the back of your badge.",
     "- The badge now fits on one screen, also on small phones.",
     "- The settings moved below the badge. On the back: about you, your tags and your badges."
+  ] },
+  { "version": "3.0", "title": "The big one", "body": [
+    "- Home is now a street at night: everyone outside stands there with their lighter, sorted by area. Tap someone to say you are coming.",
+    "- New bar at the bottom, like in a music app. It shows your cigarette burning down, who is with you, who calls you and when your meetup starts. Check in, add 10 minutes or check out right there.",
+    "- Tap the bar and it folds out: big lighter, everyone around you, what is up next, and the bell that calls your group.",
+    "- The Alert tab is gone. Its bell now lives in the folded-out bar.",
+    "- Groups: every group has its own street. See who is outside at a glance and call them with one tap on the bell.",
+    "- Stats: your last 7 days are now cigarettes, as long as the number you smoked. Your largest round and the top 3 of the ranking stand on the street too.",
+    "- Everything else got the new look: alerts, profiles, the lighter collection, news, settings, moderation.",
+    "- New here, or lost? A short tour shows you around. Start it again any time from Me."
   ] }
 ]
