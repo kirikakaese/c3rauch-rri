@@ -1,5 +1,5 @@
 import { useRef, useState } from 'preact/hooks'
-import { BLANK, CAPS, type Cap, type Color, COLORS, COLS, type Design, designText, type Flame, FLAMES, isDrawing, lighterFor, PATTERNS, ROWS } from '../shared/lighter.ts'
+import { BLANK, CAPS, type Cap, type Color, COLORS, COLS, type Design, designText, type Flame, FLAMES, isDrawing, lighterFor, PATTERNS, ROWS, SPECIAL } from '../shared/lighter.ts'
 import { api, go, useLive, useUi } from './app.ts'
 import { type Key, t } from './i18n.ts'
 import { Icon } from './icons.tsx'
@@ -76,7 +76,7 @@ export function LighterForm() {
     <Swatches legend={t('l_flame')} value={d.flame ?? 'fire'} onChange={f => setD({ ...d, flame: f as Flame })} options={Object.entries(FLAMES).map(([id, [, low]]) => ({ id, label: t(id === 'fire' ? 'l_fire' : `c_${id}` as Key), fill: low! }))} />
     <fieldset><legend>{t('l_art')}</legend><div class="chips">
       <label class="pick"><input type="radio" name="art" checked={draws} onChange={() => setD({ ...d, art: drawing })} /><span>{t('draw')}</span></label>
-      {Object.keys(PATTERNS).map(a => <label class="pick"><input type="radio" name="art" checked={d.art === a} onChange={() => setD({ ...d, art: a })} /><span>{t(`a_${a}` as Key)}</span></label>)}
+      {[...me.was40c3 ? Object.keys(SPECIAL) : [], ...Object.keys(PATTERNS)].map(a => <label class="pick"><input type="radio" name="art" checked={d.art === a} onChange={() => setD({ ...d, art: a })} /><span>{t(`a_${a}` as Key)}</span></label>)}
     </div></fieldset>
     <Swatches legend={t('l_color')} value={d.color} onChange={c => setD({ ...d, color: c as Color })} options={palette} />
     <Swatches legend={t('l_cap')} value={d.cap} onChange={c => setD({ ...d, cap: c as Cap })} options={Object.entries(CAPS).map(([id, fill]) => ({ id, label: t(`cap_${id}` as Key), fill }))} />

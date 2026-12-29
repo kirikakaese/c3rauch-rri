@@ -9,15 +9,16 @@ import star from './40c3/Star.svg?raw'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { isDrawing } from '../shared/lighter.ts'
-import type { Alert, Answer, Board, Notice, Person, PersonPage, State, Profile, Smokes, Wrapped } from '../shared/model.ts'
+import type { Alert, Answer, Board, Collection, Lost, Notice, Person, PersonPage, State, Profile, Smokes, Wrapped } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, MAX_TAGS, TAGS } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, minutesLeft, useLive, useNow, useUi } from './app.ts'
 import { areaName, areaWhere, date, type Key, lang, setLang, t, time, weekday, weekdayTime } from './i18n.ts'
 import { Icon } from './icons.tsx'
 import { num, Smoke, VenueMap } from './map.tsx'
 import * as push from './push.ts'
+import { SharePicture } from './share.tsx'
 import { SuggestDialog } from './spots.tsx'
-import { Art, AreaSelect, arrivedAt, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Lighter, Link, NoAreas, Pass, placeOf, Qr, RoleTag, Row, Slide, struck, Tags, tooFast, useArea, useStored } from './ui.tsx'
+import { Art, AreaSelect, arrivedAt, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Hero, Lighter, Link, NoAreas, Pass, placeOf, Qr, RoleTag, Row, Slide, struck, Tags, tooFast, useArea, useStored } from './ui.tsx'
 
 const useState$ = () => useLive().state!
 type Open = 'here' | 'soon' | null
@@ -96,9 +97,46 @@ function useMoves(everyone: Person[]) {
 /** The line under "nobody outside" depends on the hour. */
 const mood = (h: number): Key => h >= 1 && h < 5 ? 'mood_late' : h >= 5 && h < 11 ? 'mood_morning' : h >= 11 && h < 17 ? 'mood_day' : h >= 17 && h < 22 ? 'mood_evening' : 'mood_night'
 
+/** Someone here misses a lighter, or I do. */
+function LostCard({ l }: { l: Lost }) {
+  const { me } = useState$(), { run } = useUi()
+  return <article class="card"><div class="person"><Lighter of={l.mine ? me : l.who!} /><span>
+    <b>{l.mine ? t(l.who ? 'lost_back' : 'lost_mine', { who: l.who?.handle ?? '' }) : t('lost_says', { who: l.who!.handle })}</b>
+    <small>{l.mine ? l.who ? t('lost_back_hint') : t('lost_mine_hint', { area: placeOf(l.area) }) : t('lost_check')}</small></span></div>
+    {l.mine ? <button class="wide" onClick={() => run(() => api('DELETE', '/lost'))}>{t('lost_done')}</button>
+      : <button class="primary wide" onClick={() => run(() => api('POST', `/lost/${l.id}/found`, {}), t('lost_thanks', { who: l.who!.handle }))}>{t('lost_found')}</button>}</article>
+}
+function LostDialog({ onClose }: { onClose: () => void }) {
+  const { checkin } = useState$(), { run } = useUi(), [last] = useArea(), [area, setArea] = useState(checkin?.area ?? last)
+  return <Dialog title={t('lost')} onClose={onClose}><form onSubmit={async e => { e.preventDefault(); if (await run(() => api('POST', '/lost', { area }), t('lost_sent'))) onClose() }}>
+    <p>{t('lost_hint')}</p><AreaSelect value={area} onChange={setArea} /><button class="primary">{t('lost_ask')}</button></form></Dialog>
+}
+
+/** Home once the event is closed. */
+export function Goodbye() {
+  const s = useState$()
+  return <div class="welcome"><header class="top"><h1>{t('bye_title')}</h1>
+    <Link class="round bell" to="/news" label={s.unread ? `${t('news')}, ${t('news_unread', { n: s.unread })}` : t('news')}><Icon name="bell" size={22} />{s.unread > 0 && <b class="badge">{s.unread}</b>}</Link></header>
+    <Hero of={s.me} fuel={.15} /><p>{t('bye_text', { who: s.me.handle })}</p>
+    <div class="stack"><Link class="button primary" to="/stats/wrapped">{t('wrapped_open')}</Link><Link class="button" to="/me/collection">{t('coll')}</Link></div></div>
+}
+
+/** The lighters of everyone I clinked with. */
+export function CollectionPage() {
+  const { run } = useUi(), [c, setC] = useState<Collection | null>(null), { closed } = useState$()
+  useEffect(() => { void run(async () => setC(await api('GET', '/collection'))) }, [])
+  const turn = (on: boolean) => run(async () => setC(await api('PUT', '/me/collect', { on })))
+  return <><header class="top"><Link class="round" to="/me" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('coll')}</h1></header>
+    {!c ? <p>{t('loading')}</p> : !c.on ? <><p>{t('coll_what')}</p><p class="hint">{t('coll_consent')}</p><button class="primary wide" onClick={() => turn(true)}>{t('coll_on')}</button></> : <>
+      <section class="card count"><p><b>{c.met.length}</b> {t('coll_of', { n: c.total })}</p></section>
+      {c.met.length ? <ul class="grid">{c.met.map(p => <li key={p.id}><button class="tile lit" onClick={() => go('/p/' + p.id)}><Lighter of={p} /><b>{p.handle}</b><RoleTag of={p} /></button></li>)}</ul>
+        : <p class="empty">{t(closed ? 'coll_none' : 'coll_empty')}</p>}
+      <button class="plain wide" onClick={() => confirm(t('coll_off_confirm')) && void turn(false)}>{t('coll_off')}</button></>}</>
+}
+
 export function Now() {
   const s = useState$(), now = useNow()
-  const [filters, setFilters] = useState<string[]>([]), [inviting, setInviting] = useState(false)
+  const [filters, setFilters] = useState<string[]>([]), [inviting, setInviting] = useState(false), [losing, setLosing] = useState(false)
   const everyone = s.people.filter(p => p.expiresAt > now)
   const inAreas = filters.filter(f => areaBySlug(f)), withTags = filters.filter(f => !areaBySlug(f))
   const fits = (p: Person) => (!inAreas.length || inAreas.includes(p.area)) && withTags.every(x => p.tags.includes(x))
@@ -114,6 +152,7 @@ export function Now() {
       <Link class="round bell" to="/news" label={s.unread ? `${t('news')}, ${t('news_unread', { n: s.unread })}` : t('news')}><Icon name="bell" size={22} />{s.unread > 0 && <b class="badge">{s.unread}</b>}</Link></header>
     <MyStatus />
     <div aria-live="polite">
+      {s.lost.map(l => <LostCard key={l.id} l={l} />)}
       {s.pings.map(p => <button class="card person" onClick={() => go('/p/' + p.id)}><Lighter of={p} /><span><b>{t('comes', { who: p.handle })}</b></span></button>)}
       {s.alerts.filter(a => !a.mine && a.myAnswer !== 'no').map(a => <AlertCard key={a.id} a={a} />)}
     </div>
@@ -129,7 +168,9 @@ export function Now() {
         <svg class="puff" viewBox="-30 -50 60 60"><Smoke n={5} /></svg></li>)}</ul>
       : <p class="empty"><Art svg={eyes} cls={hour >= 1 && hour < 6 ? 'eyes sleepy' : 'eyes'} />{everyone.length ? t('filter_empty') : hidden ? t('home_hidden') : `${t('home_empty')} ${t(mood(hour), { n: hour })}`}</p>}
     {(!s.checkin || s.checkin.expiresAt <= now) && <Nearby />}
+    {areas.length > 0 && !s.lost.some(l => l.mine) && <button class="plain wide" onClick={() => setLosing(true)}><Icon name="search" />{t('lost')}</button>}
     <Art svg={skyline} cls="skyline" />
+    {losing && <LostDialog onClose={() => setLosing(false)} />}
     {inviting && <InviteDialog onClose={() => setInviting(false)} />}
   </>
 }
@@ -424,7 +465,7 @@ export function Stats() {
 
 export function ProfilePage({ id }: { id: string }) {
   const s = useState$(), { run } = useUi(), now = useNow(), [p, setP] = useState<PersonPage | null>(null), [gone, setGone] = useState(false)
-  const [tab, setTab] = useState<'about' | 'meets' | 'stats'>('about'), [reporting, setReporting] = useState(false), [reason, setReason] = useState(''), [lighting, setLighting] = useState(false)
+  const [tab, setTab] = useState<'about' | 'meets' | 'stats'>('about'), [reporting, setReporting] = useState(false), [reason, setReason] = useState(''), [lighting, setLighting] = useState<{ met: boolean } | null>(null)
   const load = async () => setP(await api('GET', '/people/' + encodeURIComponent(id)))
   useEffect(() => { load().catch(e => { if (e.message === 'gone') setGone(true); else void run(load) }) }, [])
   const top = <header class="top"><button class="round" aria-label={t('back')} onClick={() => history.length > 1 ? history.back() : go('/')}><Icon name="back" size={22} /></button><h1>{t('p_about')}</h1></header>
@@ -438,7 +479,7 @@ export function ProfilePage({ id }: { id: string }) {
   const act = (method: string, path: string, json?: unknown) => run(async () => { await api(method, path, json); setGone(false); await load().catch(() => setGone(true)) })
   return <>{top}
     <Pass of={p} lighter={<Lighter of={p} lit={lit} fuel={c ? fuelOf(c, now) : .75} />}>{c && <p>{placeOf(c.area)}{seen && `, ${statusOf(seen, now)}`}</p>}</Pass>
-    {together ? <button class="primary wide" disabled={seen!.clinked} onClick={async () => { if (await run(() => api('POST', '/clink', { userId: id }))) setLighting(true) }}>{t(seen!.clinked ? 'clink_sent' : 'clink')}</button>
+    {together ? <button class="primary wide" disabled={seen!.clinked} onClick={() => run(async () => setLighting(await api('POST', '/clink', { userId: id })))}>{t(seen!.clinked ? 'clink_sent' : 'clink')}</button>
       : seen && <button class="primary wide" disabled={told} onClick={() => run(() => api('POST', '/ping', { userId: id }))}>{t(told ? 'coming_sent' : 'coming')}</button>}
     <Choice legend={t('stats_show')} value={tab} onChange={setTab} options={[{ value: 'about', label: t('p_about') }, { value: 'meets', label: t('plans') }, { value: 'stats', label: t('stats') }]} />
     {tab === 'about' && <section class="about">
@@ -463,31 +504,32 @@ export function ProfilePage({ id }: { id: string }) {
       <button class="plain" onClick={() => setReporting(true)}><Icon name="flag" size={16} />{t('report')}</button>
       <button class="plain" onClick={async () => { if (confirm(t('block_confirm', { who: p.handle })) && await run(() => api('POST', '/blocks', { userId: id }))) go('/', true) }}><Icon name="ban" size={16} />{t('block')}</button>
     </div>)}
-    {lighting && <Clink who={p} sent onClose={() => setLighting(false)} />}
+    {lighting && <Clink who={p} sent met={lighting.met} onClose={() => setLighting(null)} />}
   </>
 }
 
 /** Two lighters meet, on both phones. */
-function Clink({ who, sent, onClose }: { who: Profile; sent?: boolean; onClose: () => void }) {
+function Clink({ who, sent, met, onClose }: { who: Profile; sent?: boolean; met: boolean; onClose: () => void }) {
   const { me, people } = useState$(), { run } = useUi(), back = !sent && people.find(p => p.id === who.id && !p.clinked)
   useEffect(() => { navigator.vibrate?.([1, 1050, 60, 420, 140]) /* on the two hits */ }, [])
   return <Dialog title={t('clink_title')} onClose={onClose}>
     <div class="clink" aria-hidden="true"><Lighter of={me} lit fuel={1} /><Lighter of={who} lit fuel={1} /><Art svg={star} /></div>
     <p>{t(sent ? 'clink_you' : 'clink_them', { who: who.handle })}</p>
+    {met ? <p><b>{t('coll_added', { who: who.handle })}</b></p> : !me.collect && <p class="hint"><Link to="/me/collection">{t('coll_offer')}</Link></p>}
     {back ? <button class="primary wide" onClick={async () => { if (await run(() => api('POST', '/clink', { userId: who.id }))) onClose() }}>{t('clink_back')}</button>
       : <button class="primary wide" onClick={onClose}>{t('clink_ok')}</button>}
   </Dialog>
 }
 /** Shows each "Got a light?" from someone else once, on any page. */
 export function ClinkWatch() {
-  const { clinks } = useState$(), now = useNow(), [who, setWho] = useState<Profile | null>(null)
+  const { clinks } = useState$(), now = useNow(), [who, setWho] = useState<State['clinks'][number] | null>(null)
   useEffect(() => {
     const next = clinks.find(c => c.at > Number(localStorage.getItem('clink')))
     if (!next || document.querySelector('dialog[open]')) return
     localStorage.setItem('clink', String(next.at))
     setWho(next)
   }, [clinks, now])
-  return who && <Clink key={who.id} who={who} onClose={() => setWho(null)} />
+  return who && <Clink key={who.id} who={who} met={who.met} onClose={() => setWho(null)} />
 }
 
 /** Asks how many it were once a check-in ends, by leaving or by running out, also if the app was closed meanwhile. */
@@ -524,8 +566,8 @@ export function WrappedPage() {
   const top = <header class="top"><Link class="round" to="/stats" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('wrapped')}</h1></header>
   if (!w) return <>{top}<p>{t(early ? 'wrapped_early' : 'loading')}</p></>
   const mine = w.days.reduce((n, d) => n + d.n, 0), most = w.days.reduce((a, b) => b.n > a.n ? b : a)
-  if (!mine && !w.checkins && !w.alerts && !w.coming && !w.meets) return <>{top}<p class="empty">{t('wrapped_none')}</p></>
-  const facts: [Key, string | number][] = [['w_smoked', mine], ['w_checkins', w.checkins], ['w_spot', w.spot ? areaName(areaBySlug(w.spot.area)) : ''], ['w_alerts', w.alerts], ['w_coming', w.coming], ['plans', w.meets]]
+  if (!mine && !w.checkins && !w.alerts && !w.coming && !w.meets && !w.met) return <>{top}<p class="empty">{t('wrapped_none')}</p></>
+  const facts: [Key, string | number][] = [['w_smoked', mine], ['w_checkins', w.checkins], ['w_spot', w.spot ? areaName(areaBySlug(w.spot.area)) : ''], ['w_alerts', w.alerts], ['w_coming', w.coming], ['plans', w.meets], ['share_met', w.met]]
   return <>{top}
     {mine > 0 && <section class="slide"><strong>{mine}</strong><h2>{t('w_smoked')}</h2><Bars days={w.days} mark={most.day} />
       {w.all !== null && <p>{t('w_all', { n: w.all })}</p>}</section>}
@@ -533,6 +575,7 @@ export function WrappedPage() {
     {w.alerts + w.coming > 0 && <section class="slide"><strong>{w.alerts + w.coming}</strong><h2>{t('w_company')}</h2><p>{t('w_company_n', { alerts: w.alerts, coming: w.coming })}</p></section>}
     <section class="slide card"><Lighter of={me} lit fuel={.15} /><h2>{me.handle}, 40C3</h2>
       <dl class="sums">{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl><p>{t('w_end')}</p></section>
+    <SharePicture me={me} w={w} />
   </>
 }
 
@@ -570,6 +613,7 @@ export function MePage() {
       <Row icon="user" label={t('view_me')} to={'/p/' + me.id} />
       <Row icon="pencil" label={t('edit_profile')} to="/me/edit" />
       <Row icon="palette" label={t('edit_lighter')} to="/me/lighter" />
+      <Row icon="book" label={t('coll')} value={t('coll_row')} to="/me/collection" />
       <Row icon="moon" label={t('quiet')} value={quiet ? t('quiet_until', { time: time(me.quietUntil) }) : t('quiet_hint')} on={quiet} onClick={() => quiet ? run(() => api('PUT', '/me/quiet', { minutes: 0 })) : setDialog('quiet')} />
       <Row icon="bell" label={t('push')} on={push.enabled()} onClick={() => setDialog('push')} />
       <Row icon="key" label={t('security')} to="/me/security" />
@@ -602,7 +646,7 @@ function Mods() {
 }
 
 export function Admin() {
-  const { me } = useState$(), { run } = useUi(), [d, setD] = useState<{ reports: Report[]; suspended: { id: string; handle: string }[] } | null>(null)
+  const { me, closed } = useState$(), { run } = useUi(), [d, setD] = useState<{ reports: Report[]; suspended: { id: string; handle: string }[] } | null>(null)
   const load = async () => setD(await api('GET', '/admin/reports'))
   useEffect(() => { void run(load) }, [])
   const act = (method: string, path: string, json?: unknown) => run(async () => { await api(method, '/admin' + path, json); await load() })
@@ -612,6 +656,8 @@ export function Admin() {
       <Row icon="qr" label={t('qr_codes')} value={t('qr_row')} to="/admin/qr" />
       <Row icon="chart" label={t('as_title')} value={t('as_row')} to="/numbers" /></ul>
     {me.role === 'admin' && <Mods />}
+    {me.role === 'admin' && <section><h2>{t('close_title')}</h2><p class="hint">{t(closed ? 'close_is' : 'close_hint')}</p>
+      <button class={closed ? 'wide' : 'wide danger'} onClick={() => confirm(t(closed ? 'open_confirm' : 'close_confirm')) && void run(() => api('PUT', '/admin/closed', { on: !closed }), t('saved'))}>{t(closed ? 'open_event' : 'close_event')}</button></section>}
     {!d.reports.length && <p class="empty">{t('admin_none')}</p>}
     <ul class="list">{d.reports.map(r => <li>{r.userId && <Lighter of={r} />}<div><h2>{r.handle}</h2><p>{r.reason}</p>{r.bio && <p class="muted">{t('bio')}: {r.bio}</p>}
       <p class="muted">{date(r.createdAt)} {time(r.createdAt)}{r.reporter && ', ' + t('reported_by', { who: r.reporter })}{!r.userId && ', ' + t('account_gone')}</p></div>
@@ -622,4 +668,4 @@ export function Admin() {
   </>
 }
 
-export const Privacy = () => <><h1>{t('privacy')}</h1><ul>{(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9'] as const).map(k => <li>{t(k)}</li>)}</ul></>
+export const Privacy = () => <><h1>{t('privacy')}</h1><ul>{(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11'] as const).map(k => <li>{t(k)}</li>)}</ul></>

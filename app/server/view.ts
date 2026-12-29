@@ -1,10 +1,11 @@
 // Everything one person may see about others is decided here, for the API and the live stream alike.
-import type { AdminPlace, AdminStats, Alert, Area, Board, Me, Meets, Notice, Person, PersonPage, Place, Profile, Ranked, Smokes, Splash, State, Wrapped } from '../shared/model.ts'
-import { EVENT_DAYS } from '../shared/model.ts'
-import type { Db, Row } from './db.ts'
+import type { AdminPlace, AdminStats, Alert, Area, Board, Collection, Lost, Me, Meets, Notice, Person, PersonPage, Place, Profile, Ranked, Smokes, Splash, State, Wrapped } from '../shared/model.ts'
+import { bulletin, type Figures } from '../shared/bulletin.ts'
+import { EVENT_DAYS, EVENT_END } from '../shared/model.ts'
+import { type Db, isClosed, type Row } from './db.ts'
 
 export const ALERT_SHOWN = 30 * 60_000
-const FIELDS = 'u.id, u.handle, u.pronouns, u.bio, u.dect, u.tags, u.lighter, u.role'
+const FIELDS = 'u.id, u.handle, u.pronouns, u.bio, u.dect, u.tags, u.lighter, u.role, u.created_at'
 
 /** SQL condition: `u` is active and neither side has blocked the other. Binds the viewer twice. */
 export const REACHABLE = `u.suspended = 0
@@ -21,7 +22,7 @@ const VISIBLE = `FROM checkins c JOIN users u ON u.id = c.user_id
 
 export function profile(r: Row, viewerFlirts: boolean): Profile {
   const tags = (JSON.parse(r.tags) as string[]).filter(t => t !== 'flirt' || viewerFlirts)
-  return { id: r.id, handle: r.handle, pronouns: r.pronouns, bio: r.bio, dect: r.dect, tags, lighter: r.lighter, role: r.role }
+  return { id: r.id, handle: r.handle, pronouns: r.pronouns, bio: r.bio, dect: r.dect, tags, lighter: r.lighter, role: r.role, was40c3: r.created_at < EVENT_END }
 }
 
 export const flirts = (user: Row) => (JSON.parse(user.tags) as string[]).includes('flirt')
@@ -66,7 +67,7 @@ export function adminPlaces(db: Db, base: Area[]): AdminPlace[] {
 /** The part of the state that is the same for everyone. */
 export const common = (db: Db, base: Area[]) => {
   const areas = places(db, base)
-  return { areas, counts: counts(db, areas.filter(a => !a.hidden).map(a => a.slug)) }
+  return { areas, closed: isClosed(db), counts: counts(db, areas.filter(a => !a.hidden).map(a => a.slug)) }
 }
 
 function counts(db: Db, slugs: string[], now = Date.now()) {
@@ -119,8 +120,11 @@ export function person(db: Db, me: Row, id: string, now = Date.now()): PersonPag
        OR EXISTS (SELECT 1 FROM alerts WHERE sender_id = u.id AND open AND starts_at > ? AND starts_at < ?)
        OR EXISTS (SELECT 1 FROM checkins c JOIN pings p ON p.checkin_id = c.id WHERE c.user_id = ? AND c.expires_at > ? AND p.from_id = u.id)
        OR EXISTS (SELECT 1 FROM checkins c JOIN clinks p ON p.checkin_id = c.id WHERE c.user_id = ? AND c.expires_at > ? AND p.from_id = u.id)
+       OR EXISTS (SELECT 1 FROM met WHERE user_id = ? AND other_id = u.id)
+       OR EXISTS (SELECT 1 FROM lost WHERE user_id = ? AND finder_id = u.id AND expires_at > ?)
+       OR EXISTS (SELECT 1 FROM lost l JOIN checkins c ON c.area = l.area AND c.kind = 'here' WHERE l.user_id = u.id AND l.expires_at > ? AND c.user_id = ? AND c.expires_at > ?)
        OR ?)`,
-    id, v, v, v, now - ALERT_SHOWN, now + 86400_000, v, now, v, now, visibleCheckin(db, v, id) ? 1 : 0)
+    id, v, v, v, now - ALERT_SHOWN, now + 86400_000, v, now, v, now, v, v, now, now, v, now, visibleCheckin(db, v, id) ? 1 : 0)
   if (!u) return null
   const n = (sql: string, ...p: string[]) => (db.get(sql, id, ...p)!.n ?? 0) as number
   return {
@@ -156,9 +160,35 @@ export function wrapped(db: Db, userId: string, base: Area[]): Wrapped {
   const count = (what: string) => (rows.find(r => r.what === what)?.n ?? 0) as number
   return {
     days: perDay(db, userId, EVENT_DAYS), spot: spots.find(s => known.has(s.area)) ?? null, checkins: spots.reduce((n, s) => n + s.n, 0),
-    alerts: count('alert'), coming: count('coming'), meets: count('meet:host') + count('meet:join'),
+    alerts: count('alert'), coming: count('coming'), meets: count('meet:host') + count('meet:join'), met: collection(db, userId).met.length,
     all: sum(db.get('SELECT sum(n) n, count(DISTINCT user_id) people FROM smokes WHERE day BETWEEN ? AND ?', EVENT_DAYS[0]!, EVENT_DAYS.at(-1)!)),
   }
+}
+
+/** Lighters of the people someone clinked with. Whoever blocked them or got suspended is left out. */
+export function collection(db: Db, id: string): Collection {
+  const met = db.all(`SELECT ${FIELDS} FROM met m JOIN users u ON u.id = m.other_id WHERE ${REACHABLE} AND m.user_id = ? ORDER BY m.rowid DESC`, id, id, id).map(r => profile(r, false))
+  return { on: !!db.get('SELECT 1 FROM users WHERE id = ? AND collect = 1', id), met,
+    total: Math.max(met.length, db.get('SELECT count(*) n FROM users WHERE collect = 1 AND suspended = 0 AND id <> ?', id)!.n) }
+}
+
+/** Totals for the daily bulletin. Nothing in it comes from fewer than 3 people. */
+export function figures(db: Db, base: Area[], now = Date.now()): Figures {
+  const day = today(now), smoked = (d: string) => sum(db.get('SELECT sum(n) n, count(*) people FROM smokes WHERE day = ?', d))
+  const known = new Map(places(db, base).filter(p => !p.hidden).map(p => [p.slug, p]))
+  const top = db.all("SELECT substr(what, 4) slug, sum(n) n FROM tally WHERE what LIKE 'at:%' GROUP BY what HAVING count(*) >= 3 ORDER BY n DESC, what").find(r => known.has(r.slug))
+  const area = top && known.get(top.slug)!
+  return {
+    day, smoked: smoked(day), before: smoked(today(now - 86400_000)), people: Math.max(1, db.get('SELECT count(*) n FROM users')!.n),
+    joined: db.all('SELECT created_at FROM users WHERE created_at > ?', now - 86400_000).filter(r => today(r.created_at) === day).length,
+    area: area ? { de: area.own ? area.name_de : `Bereich ${area.code}`, en: area.own ? area.name_en : `Area ${area.code}`, n: top.n } : null,
+  }
+}
+/** Bulletins are posts to everyone that hold figures instead of text, so that everyone reads them in their language. */
+const isBulletin = (n: Row) => n.id.startsWith('rri-')
+export const lastBulletin = (db: Db, lang: string) => {
+  const n = db.get("SELECT body FROM notices WHERE id LIKE 'rri-%' AND user_id IS NULL ORDER BY id DESC LIMIT 1")
+  return n ? bulletin(JSON.parse(n.body), lang) : null
 }
 
 const NEWS = `FROM notices n LEFT JOIN users u ON u.id = n.from_id
@@ -171,7 +201,7 @@ export const unread = (db: Db, me: Row, now: number) =>
   db.get(`SELECT count(*) n ${NEWS} AND ${LOUD} AND n.created_at > ?`, me.id, now, me.id, me.id, seenUntil(me))!.n as number
 export const news = (db: Db, me: Row, now = Date.now()): Notice[] => db.all(
   `SELECT n.* ${NEWS} ORDER BY n.created_at DESC LIMIT 100`, me.id, now, me.id, me.id,
-).map(n => ({ id: n.id, team: !n.user_id, title: n.title, body: n.body, url: n.url, createdAt: n.created_at,
+).map(n => ({ id: n.id, team: !n.user_id, ...(isBulletin(n) ? bulletin(JSON.parse(n.body), me.lang) : { title: n.title, body: n.body }), url: n.url, createdAt: n.created_at,
   unread: n.created_at > seenUntil(me), version: n.version }))
 export const splash = (db: Db, me: Row): Splash => {
   const n = db.get(`SELECT id, version, title, body FROM notices n WHERE version <> '' AND ${LOUD} AND created_at > ? ORDER BY created_at DESC LIMIT 1`, Math.max(me.splash_seen, me.created_at))
@@ -232,9 +262,17 @@ export function state(db: Db, me: Row, shared: ReturnType<typeof common>): State
     pings: own ? db.all(
       `SELECT ${FIELDS} FROM pings p JOIN users u ON u.id = p.from_id WHERE ${REACHABLE} AND p.checkin_id = ? ORDER BY p.rowid`,
       v, v, own.id).map(r => profile(r, f)) : [],
+    lost: db.all(
+      `SELECT l.id AS lost_id, l.area, l.user_id, l.finder_id FROM lost l JOIN users u ON u.id = l.user_id
+       WHERE l.expires_at > ? AND (l.user_id = ? OR (l.finder_id IS NULL AND l.area = ? AND ${REACHABLE})) ORDER BY l.user_id = ? DESC, l.expires_at`,
+      now, v, own?.kind === 'here' ? own.area : '', v, v, v,
+    ).map((l): Lost => {
+      const mine = l.user_id === v, who = mine ? l.finder_id : l.user_id, u = who && db.get(`SELECT ${FIELDS} FROM users u WHERE ${REACHABLE} AND u.id = ?`, v, v, who)
+      return { id: l.lost_id, area: l.area, mine, who: u ? profile(u, f) : null }
+    }),
     clinks: own ? db.all(
-      `SELECT ${FIELDS}, p.created_at AS at FROM clinks p JOIN users u ON u.id = p.from_id WHERE ${REACHABLE} AND p.checkin_id = ? AND p.created_at > ? ORDER BY p.created_at`,
-      v, v, own.id, now - CLINK_SHOWN).map(r => ({ ...profile(r, f), at: r.at })) : [],
+      `SELECT ${FIELDS}, p.created_at AS at, EXISTS (SELECT 1 FROM met WHERE user_id = ? AND other_id = u.id) AS met FROM clinks p JOIN users u ON u.id = p.from_id WHERE ${REACHABLE} AND p.checkin_id = ? AND p.created_at > ? ORDER BY p.created_at`,
+      v, v, v, own.id, now - CLINK_SHOWN).map(r => ({ ...profile(r, f), at: r.at, met: !!r.met })) : [],
     groups: db.all(
       `SELECT g.id, g.name, m.muted, g.owner_id FROM groups g JOIN group_members m ON m.group_id = g.id
        WHERE m.user_id = ? ORDER BY m.joined_at`, v,
@@ -244,7 +282,7 @@ export function state(db: Db, me: Row, shared: ReturnType<typeof common>): State
 
 export const toMe = (u: Row): Me => ({
   ...profile(u, true), lang: u.lang, quietUntil: u.quiet_until, lastVisibility: u.last_visibility,
-  hasPassword: u.password_hash !== null,
+  hasPassword: u.password_hash !== null, collect: !!u.collect,
 })
 
 /** All totals, as the moderators see them. Counts only: no names, and the cigarettes follow the same rule of 3 as everywhere. */

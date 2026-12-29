@@ -33,6 +33,10 @@ const CodeInput = ({ value, onInput }: { value: string; onInput: (v: string) => 
 
 /** With `onUp` the form opens in place, so a scanned QR code or invite keeps its address. */
 export function Welcome({ onUp, onIn }: { onUp?: () => void; onIn?: () => void }) {
+  const [closed, setClosed] = useState(false)
+  useEffect(() => { api('GET', '/config').then(c => setClosed(c.closed), () => {}) }, [])
+  if (closed) return <div class="welcome"><header><h1>{t('bye_title')}</h1><Logo /></header><Hero of={{ handle: 'kippe' }} fuel={.15} /><p>{t('bye_out')}</p>
+    <div class="stack"><button class="primary" onClick={onIn ?? (() => go('/signin'))}>{t('sign_in')}</button></div></div>
   return <div class="welcome"><header><h1>{t('welcome')}</h1><Logo /></header><p>{t('welcome_text')}</p><Hero of={{ handle: 'kippe' }} fuel={.9} />
     <div class="stack"><button class="primary" onClick={onUp ?? (() => go('/signup'))}>{t('sign_up')}</button><button onClick={onIn ?? (() => go('/signin'))}>{t('sign_in')}</button></div><p class="hint">{t('qr_foot')}</p></div>
 }

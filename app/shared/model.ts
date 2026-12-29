@@ -35,9 +35,10 @@ export type Profile = {
   id: string; handle: string; pronouns: string; bio: string; dect: string; tags: string[]
   /** Own lighter design, or empty for the one generated from the nickname. */
   lighter: string; role: Role
+  /** Was at the 40C3. */ was40c3: boolean
 }
 export type Me = Profile & {
-  lang: string; quietUntil: number; lastVisibility: Visibility; hasPassword: boolean
+  lang: string; quietUntil: number; lastVisibility: Visibility; hasPassword: boolean; collect: boolean
 }
 /** `all` is what everybody counted together, null while fewer than 3 people did. */
 /** Meetups count once they start and somebody else is coming. `most` is the largest round. */
@@ -46,8 +47,14 @@ export type Smokes = {
   days: { day: string; n: number }[]; total: number; all: { today: number | null; total: number | null }
   wrapped: { on: boolean; opensAt: number }; meets: Meets
 }
+/** Whoever had an account before this was there. */
+export const EVENT_END = Date.parse('2026-12-31T00:00:00+01:00')
 export const EVENT_DAYS = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30']
-export type Wrapped = { days: { day: string; n: number }[]; all: number | null; spot: { area: string; n: number } | null; checkins: number; alerts: number; coming: number; meets: number }
+export type Wrapped = { days: { day: string; n: number }[]; all: number | null; spot: { area: string; n: number } | null; checkins: number; alerts: number; coming: number; meets: number; met: number }
+/** Lighters of the people someone clinked with, out of all who collect. */
+export type Collection = { on: boolean; total: number; met: Profile[] }
+/** A lighter someone misses. `who` is the owner, or for the owner whoever found it. */
+export type Lost = { id: string; area: string; mine: boolean; who: Profile | null }
 export type Checkin = { id: string; area: string; kind: 'here' | 'soon'; visibility: Visibility; expiresAt: number }
 export type Person = Profile & { area: string; kind: 'here' | 'soon'; expiresAt: number; pinged: boolean; clinked: boolean }
 /** A profile with what the viewer has in common with them. `board` only for people who take part in the ranking. */
@@ -68,10 +75,11 @@ export type Notice = { id: string; team: boolean; title: string; body: string; u
 export type Splash = Pick<Notice, 'id' | 'version' | 'title' | 'body'> | 'welcome' | null
 export type State = {
   unread: number; nearby: Alert[]; areas: Place[]; splash: Splash
+  /** The event is over: nobody can check in any more. */ closed: boolean
   me: Me; checkin: Checkin | null
   /** 0, "1-2" for small counts so nobody is exposed, or the exact number. */
   counts: Record<string, number | '1-2'>
-  people: Person[]; pings: Profile[]; clinks: (Profile & { at: number })[]; alerts: Alert[]
+  people: Person[]; pings: Profile[]; clinks: (Profile & { at: number; met: boolean })[]; lost: Lost[]; alerts: Alert[]
   groups: { id: string; name: string; muted: boolean; owner: boolean }[]
 }
 /** Public: whether the app works. No names, only how many are connected. */

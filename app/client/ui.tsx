@@ -177,5 +177,6 @@ export const Tags = ({ tags }: { tags: string[] }) => tags.length ? <ul class="t
 
 /** The card at the top of a profile: lighter, name, and what goes under it. */
 export const Pass = ({ of, lighter, children }: { of: Profile; lighter: ComponentChildren; children?: ComponentChildren }) => <section class="pass"><p class="strip"><span>Model Citizen</span><Art svg={star} /></p>
-  <div class="who me">{lighter}<div><h1>{of.handle}</h1><RoleTag of={of} />{of.pronouns && <p>{of.pronouns}</p>}{children}</div></div></section>
+  <div class="who me">{lighter}<div><h1>{of.handle}</h1><RoleTag of={of} />{of.pronouns && <p>{of.pronouns}</p>}{children}</div></div>
+  {of.was40c3 && <p class="stamp"><Art svg={logo} />{t('was_there')}</p>}</section>
 export const placeOf = (slug: string) => areaName(areaBySlug(slug))

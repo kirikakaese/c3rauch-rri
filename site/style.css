@@ -41,6 +41,9 @@ nav a:hover{text-decoration:underline}
 section>.wrap:before{content:"";display:block;border-top:1px solid var(--line);grid-column:1/-1}
 section .wrap{padding-block:0 5rem}
 .split:before{margin-bottom:2.5rem}
+#heute{padding:0 0 3rem}
+#heute[hidden]{display:none}
+#heute p{margin-top:1rem;white-space:pre-line}
 .intro{margin-top:1rem;max-width:26rem}
 .figures{display:grid;gap:3rem;margin-top:3.5rem}
 .figures div{display:flex;flex-direction:column}

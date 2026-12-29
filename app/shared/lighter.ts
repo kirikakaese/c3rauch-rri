@@ -25,6 +25,12 @@ export const PATTERNS = {
   wave: '<path d="M20 160q10-12 20 0t20 0 20 0M20 174q10-12 20 0t20 0 20 0" stroke="#fff" stroke-width="5" fill="none"/>',
 }
 export type Pattern = keyof typeof PATTERNS
+/** Only for people who were there. Not in PATTERNS: one more there would change the lighter everyone got from their nickname. */
+export const SPECIAL = {
+  '40c3': '<path fill="#031202" d="M20 112h60v96H20z"/><path fill="#75b54b" d="M20 112h12v5H20z"/><path fill="#13aea3" d="M32 112h12v5H32z"/><path fill="#f28931" d="M44 112h12v5H44z"/><path fill="#eb5d9d" d="M56 112h12v5H56z"/><path fill="#999fcd" d="M68 112h12v5H68z"/>'
+    + '<path fill="#999fcd" d="M20 203h12v5H20z"/><path fill="#eb5d9d" d="M32 203h12v5H32z"/><path fill="#f28931" d="M44 203h12v5H44z"/><path fill="#13aea3" d="M56 203h12v5H56z"/><path fill="#75b54b" d="M68 203h12v5H68z"/>'
+    + '<path fill="#dfeed5" transform="translate(27.6 130.6) scale(.663)" d="M52,18.2l6.3-6.3-3.2-3.2-7.2,7.2q-5.9-3.5-11.8-6.9V0h-4.5v9q-5.9,3.5-11.8,6.9l-7.2-7.2-3.3,3.2,6.4,6.4Q7.8,22.8,0,27.4q16.9,9.8,33.8,19.6,16.9-9.8,33.8-19.6-7.8-4.6-15.6-9.2h0ZM33.8,37.5c-5.6,0-10.1-4.5-10.1-10.1s4.5-10.2,10.1-10.2,10.2,4.6,10.2,10.2S39.4,37.5,33.8,37.5ZM31.1,51.8l-14.6-8.5v36.7l14.6,8.4S31.1,51.8,31.1,51.8ZM26.9,68.3v9.2c-1.1-.5-2.2-1.1-3.3-1.7-1.2-.6-2.3-1.2-3.3-1.9v-17.5c1.1.6,2.2,1.2,3.3,1.8,1.1.6,2.2,1.2,3.3,1.8v8.3h0ZM53.1,47.2v6.4c1.7-1.2,3.5-2.5,5.4-3.8q2.7-2.1,5.2-4.1c0,2.3,0,3.4,0,5.7q-4.4,2.7-8.7,5.4c0,2.4,0,4.8.1,7.1,2.9-1.8,5.8-3.5,8.7-5.3,0,2.3,0,3.4.1,5.6q-2.1.9-4.3,1.8c-2.2.9-4.4,1.8-6.6,2.7v10l14.6-8.5c0-12.2,0-24.4,0-36.6l-14.5,8.4v5.2h0ZM12.6,53.6c-.8.3-1.7.6-2.6.9-.8.3-1.7.6-2.5.8,0,1.8-.1,3.7-.2,5.5-1.8-1-2.7-1.5-4.5-2.6q1.7-6.3,3.5-12.7,1-3.4,2-6.9L0,33.8v33c1.4.8,2.8,1.5,4.1,2.3.9.5,1.9,1,2.8,1.5-.1,1.5-.2,2.5-.2,3.7l5.9,3.5v-24.2h0ZM40.5,77.6q0-9.2,0-18.3c3-1.4,5.9-2.8,8.8-4.2v-11l-13.1,7.6v36.7l13.1-7.6v-10.8c-2.9,2.6-5.8,5.1-8.8,7.6h0Z"/>',
+}
 
 /** `art` is a sticker name or a drawing: one character per pixel, a digit for a colour, "-" for empty. */
 export type Design = { color: Color; cap: Cap; art: string; round?: boolean; flame?: Flame }
@@ -37,7 +43,7 @@ export const designText = (d: Design) => `${d.color}.${d.cap}.${d.art}${d.round 
 /** Reads a saved design. Anything unknown gives null, so nothing a user sends reaches the SVG as text. */
 export function parseDesign(s: string): Design | null {
   const [color = '', cap = '', art = '', ...more] = s.split('.'), round = more[0] === 'round' && more.shift(), [flame, ...rest] = more
-  return !rest.length && (flame === undefined || Object.hasOwn(FLAMES, flame)) && Object.hasOwn(COLORS, color) && Object.hasOwn(CAPS, cap) && (Object.hasOwn(PATTERNS, art) || isDrawing(art))
+  return !rest.length && (flame === undefined || Object.hasOwn(FLAMES, flame)) && Object.hasOwn(COLORS, color) && Object.hasOwn(CAPS, cap) && (Object.hasOwn(PATTERNS, art) || Object.hasOwn(SPECIAL, art) || isDrawing(art))
     ? { color: color as Color, cap: cap as Cap, art, ...(round && { round: true }), ...(flame && { flame: flame as Flame }) } : null
 }
 const px = (n: number) => Math.round(n * 100) / 100
@@ -94,6 +100,6 @@ export function lighterShapes({ color, cap, art, round, flame = 'fire' }: Design
   const top = Math.round(100 + (1 - Math.max(0, Math.min(1, fuel))) * 122)
   return (lit ? `<g class="flame"><g transform="translate(40 34) scale(${px(.55 + .45 * Math.max(0, Math.min(1, fuel)))}) translate(-40 -34)"><ellipse cx="40" cy="0" rx="58" ry="50" fill="url(#g-${flame})"/><path d="M40 34C24 28 25 8 33-8 38-18 40-28 40-42c9 14 18 26 18 46 0 16-7 27-18 30z" fill="url(#f-${flame})"/><path d="M41 32c-7-3-8-14-3-24 5 6 9 12 9 18 0 3-2 5-6 6z" fill="#fff6dc" opacity=".85"/></g></g>` : '')
     + (round ? roundTop(cap, color) : flatTop(cap))
-    + `<g clip-path="url(#${round ? 'l-round' : 'l-body'})"><path d="M20 92h60v142H20z" fill="url(#e-${color})"/><path d="M20 ${top}h60v140H20z" fill="url(#l-${color})"/><ellipse cx="50" cy="${top}" rx="30" ry="2.6" fill="${mix(COLORS[color], 255, .45)}"/>${isDrawing(art) ? drawing(art) : PATTERNS[art as Pattern]}`
+    + `<g clip-path="url(#${round ? 'l-round' : 'l-body'})"><path d="M20 92h60v142H20z" fill="url(#e-${color})"/><path d="M20 ${top}h60v140H20z" fill="url(#l-${color})"/><ellipse cx="50" cy="${top}" rx="30" ry="2.6" fill="${mix(COLORS[color], 255, .45)}"/>${isDrawing(art) ? drawing(art) : { ...PATTERNS, ...SPECIAL }[art as Pattern]}`
     + '<rect x="27" y="98" width="6" height="128" rx="3" fill="#fff" opacity=".34"/><path d="M72 98h2v128h-2z" fill="#fff" opacity=".14"/><path d="M20 224h60v10H20z" opacity=".28"/><path d="M20 92h60v5H20z" opacity=".25"/></g>'
 }

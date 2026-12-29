@@ -3,15 +3,15 @@ import { bodyLimit } from 'hono/body-limit'
 import { randomUUID } from 'node:crypto'
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { designText, isDrawing, parseDesign, widened } from '../shared/lighter.ts'
-import { ALL_TAGS, ANSWERS, DURATIONS, MAP, MAX_TAGS, type Status, VISIBILITIES } from '../shared/model.ts'
+import { designText, isDrawing, parseDesign, SPECIAL, widened } from '../shared/lighter.ts'
+import { ALL_TAGS, ANSWERS, DURATIONS, EVENT_DAYS, EVENT_END, MAP, MAX_TAGS, type Status, VISIBILITIES } from '../shared/model.ts'
 import { authRoutes, findSession, leaveGroup, requireFresh } from './auth.ts'
 import { Busy, token } from './crypto.ts'
-import { ALERT_KEEP, type Db, type Row } from './db.ts'
+import { ALERT_KEEP, type Db, isClosed, type Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
 import { live } from './live.ts'
 import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
-import { adminPlaces, adminStats, board, common, defaultCode, flirts, members, news, places, profile, publicStats, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped, person } from './view.ts'
+import { adminPlaces, adminStats, board, collection, common, defaultCode, figures, flirts, lastBulletin, members, news, places, profile, publicStats, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped, person } from './view.ts'
 
 const MIN = 60_000
 const MAX_MEMBERS = 50
@@ -64,7 +64,14 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     await next()
   }
 
-  api.get('/config', c => c.json({ vapid: cfg.vapid.publicKey }))
+  // After the event people can still look at everything that is theirs, but nothing new starts.
+  api.post('*', async (c, next) => {
+    if (/^\/app\/api\/(signup|checkin|ping|clink|lost|spots|groups|invites)(\/|$)/.test(c.req.path) && isClosed(db)) throw new Fail(409, 'closed')
+    await next()
+  })
+  api.get('/config', c => c.json({ vapid: cfg.vapid.publicKey, closed: isClosed(db) }))
+  // For the institute's website.
+  api.get('/bulletin', c => c.json(lastBulletin(db, 'de')))
   // For everyone, signed in or not, and for a monitor: an error here (503 or 500) means the app is down.
   const since = Date.now()
   const backupAt = () => {
@@ -118,7 +125,8 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
   api.put('/me/lighter', async c => {
     const lighter = widened(text((await body(c)).lighter, 200))
-    if (lighter && !parseDesign(lighter)) throw new Fail(400, 'bad_request')
+    const design = parseDesign(lighter)
+    if (lighter && !design || design && Object.hasOwn(SPECIAL, design.art) && c.get('user').created_at >= EVENT_END) throw new Fail(400, 'bad_request')
     db.run('UPDATE users SET lighter = ? WHERE id = ?', lighter, c.get('user').id)
     return ok(c)
   })
@@ -144,8 +152,10 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return ok(c)
   })
 
+  /** The Wrapped opens with the end of the event at the latest. */
+  const opensAt = () => isClosed(db) ? 0 : cfg.wrappedAt
   // Counter: only a number per day, never a time or place.
-  api.get('/smokes', c => c.json(smokes(db, c.get('user'), cfg.wrappedAt)))
+  api.get('/smokes', c => c.json(smokes(db, c.get('user'), opensAt())))
   api.post('/smokes', async c => {
     const id = c.get('user').id, day = today(), n = oneOf((await body(c)).n, [1, 2, 3, -1])
     if (n > 0)
@@ -154,11 +164,11 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       db.run('UPDATE smokes SET n = n - 1 WHERE user_id = ? AND day = ?', id, day)
       db.run('DELETE FROM smokes WHERE n <= 0')
     }
-    return c.json(smokes(db, c.get('user'), cfg.wrappedAt))
+    return c.json(smokes(db, c.get('user'), opensAt()))
   })
   api.delete('/smokes', c => {
     db.run('DELETE FROM smokes WHERE user_id = ?', c.get('user').id)
-    return c.json(smokes(db, c.get('user'), cfg.wrappedAt))
+    return c.json(smokes(db, c.get('user'), opensAt()))
   })
 
   api.put('/me/wrapped', async c => {
@@ -168,7 +178,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       db.run('DELETE FROM tally WHERE user_id = ?', id)
       db.run('UPDATE users SET board = 0 WHERE id = ?', id)
     }
-    return c.json(smokes(db, c.get('user'), cfg.wrappedAt))
+    return c.json(smokes(db, c.get('user'), opensAt()))
   })
   api.get('/board', c => c.json(board(db, c.get('user'))))
   api.put('/me/board', async c => {
@@ -178,7 +188,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return c.json(board(db, c.get('user')))
   })
   api.get('/wrapped', c => {
-    if (Date.now() < cfg.wrappedAt) throw new Fail(404, 'gone')
+    if (Date.now() < opensAt()) throw new Fail(404, 'gone')
     return c.json(wrapped(db, c.get('user').id, cfg.areas))
   })
 
@@ -242,6 +252,46 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
         body: r.lang === 'en' ? 'Is standing right where you are.' : 'Steht genau da, wo du bist.', url: '/app/', tag: 'clink-' + target.id,
       }))
     }
+    const met = !!db.get('SELECT 1 FROM users a JOIN users b ON a.collect = 1 AND b.collect = 1 WHERE a.id = ? AND b.id = ?', u.id, to)
+    if (met) db.run('INSERT OR IGNORE INTO met VALUES (?,?),(?,?)', u.id, to, to, u.id)
+    changed()
+    return c.json({ met })
+  })
+
+  // The lighter collection. Both have to take part, so nobody ends up in one without knowing.
+  api.get('/collection', c => c.json(collection(db, c.get('user').id)))
+  api.put('/me/collect', async c => {
+    const on = oneOf((await body(c)).on, [true, false]), id = c.get('user').id
+    db.run('UPDATE users SET collect = ? WHERE id = ?', Number(on), id)
+    if (!on) db.run('DELETE FROM met WHERE user_id = ? OR other_id = ?', id, id)
+    changed()
+    return c.json(collection(db, id))
+  })
+
+  // A missing lighter: shown for an hour to people checked in at that spot.
+  api.post('/lost', async c => {
+    const u = c.get('user'), a = area((await body(c)).area), now = Date.now()
+    limit('lost:' + u.id, 3, 60)
+    db.run('INSERT INTO lost VALUES (?,?,?,NULL,?) ON CONFLICT (user_id) DO UPDATE SET id = excluded.id, area = excluded.area, finder_id = NULL, expires_at = excluded.expires_at', randomUUID(), u.id, a.slug, now + 60 * MIN)
+    const there = db.all(`SELECT u.id FROM checkins c JOIN users u ON u.id = c.user_id WHERE ${REACHABLE} AND c.area = ? AND c.kind = 'here' AND c.expires_at > ? AND u.id <> ?`, u.id, u.id, a.slug, now, u.id)
+    notify(u.id, there.map(r => r.id), r => r.lang === 'en'
+      ? { title: `${u.handle} is missing a lighter`, body: 'Check your pockets.', url: '/app/', tag: 'lost-' + u.id }
+      : { title: `${u.handle} vermisst ein Feuerzeug`, body: 'Schau mal in deine Taschen.', url: '/app/', tag: 'lost-' + u.id }, 60 * MIN)
+    return ok(c)
+  })
+  api.post('/lost/:id/found', c => {
+    const u = c.get('user'), now = Date.now()
+    const l = db.get(`SELECT l.id, l.user_id FROM lost l JOIN users u ON u.id = l.user_id JOIN checkins c ON c.area = l.area AND c.user_id = ? AND c.kind = 'here' AND c.expires_at > ?
+      WHERE ${REACHABLE} AND l.id = ? AND l.user_id <> ? AND l.finder_id IS NULL AND l.expires_at > ?`, u.id, now, u.id, u.id, c.req.param('id'), u.id, now)
+    if (!l) throw new Fail(404, 'gone')
+    db.run('UPDATE lost SET finder_id = ? WHERE id = ?', u.id, l.id)
+    notify(u.id, [l.user_id], r => r.lang === 'en'
+      ? { title: `${u.handle} has your lighter`, body: 'Go and get it back.', url: '/app/', tag: 'found-' + l.id }
+      : { title: `${u.handle} hat dein Feuerzeug`, body: 'Hol es dir zurück.', url: '/app/', tag: 'found-' + l.id })
+    return ok(c)
+  })
+  api.delete('/lost', c => {
+    db.run('DELETE FROM lost WHERE user_id = ?', c.get('user').id)
     return ok(c)
   })
 
@@ -396,8 +446,16 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     db.run('DELETE FROM alerts WHERE id = ?', plan.id)
     return ok(c)
   })
+  /** The institute reports once a day in the evening, and one last time when the event closes. */
+  const report = (now = Date.now()) => {
+    const day = today(now), id = 'rri-' + day
+    // Remembered next to the patch notes, so that a deleted one does not come back.
+    if (db.run('INSERT OR IGNORE INTO changelog VALUES (?)', id)) db.run("INSERT INTO notices VALUES (?,NULL,NULL,'',?,'',?,NULL,'')", id, JSON.stringify(figures(db, cfg.areas, now)), now)
+  }
+  const hour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' })
   /** Reminds everyone who is coming 10 minutes before, and counts the meetup once it starts. Called every minute. */
   const remind = (now = Date.now()) => {
+    if (EVENT_DAYS.includes(today(now)) && Number(hour.format(now)) >= 20 && !isClosed(db)) report(now)
     for (const plan of db.all('SELECT a.* FROM alerts a JOIN users u ON u.id = a.sender_id WHERE a.planned = 1 AND a.starts_at <= ? AND u.suspended = 0', now + 10 * MIN)) {
       db.run('UPDATE alerts SET planned = 2 WHERE id = ?', plan.id)
       changed()
@@ -442,6 +500,8 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
         callOff(me, 'sender_id = ? AND group_id = ?', id, g.id)
         leaveGroup(db, g.id, id)
       }
+      db.run('DELETE FROM met WHERE (user_id = ? AND other_id = ?) OR (user_id = ? AND other_id = ?)', me, id, id, me)
+      db.run('UPDATE lost SET finder_id = NULL WHERE (user_id = ? AND finder_id = ?) OR (user_id = ? AND finder_id = ?)', me, id, id, me)
       for (const table of ['pings', 'clinks'])
         db.run(`DELETE FROM ${table} WHERE (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?)) OR (from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?))`, me, id, id, me)
     })
@@ -486,6 +546,23 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (c.get('user').role !== 'admin') throw new Fail(404, 'gone')
     await next()
   })
+  /** Ends the event, or opens it again. What it ends (check-ins, meetups) does not come back. */
+  api.put('/admin/closed', async c => {
+    if (c.get('user').role !== 'admin') throw new Fail(404, 'gone')
+    requireFresh(c)
+    const on = oneOf((await body(c)).on, [true, false])
+    if (on === isClosed(db)) return ok(c)
+    if (!on) db.run("DELETE FROM settings WHERE key = 'closed'")
+    else {
+      callOff('', '1')
+      report()
+      db.tx(() => {
+        for (const t of ['alerts', 'checkins', 'lost']) db.run(`DELETE FROM ${t}`)
+        db.run("INSERT INTO settings VALUES ('closed', ?)", String(Date.now()))
+      })
+    }
+    return ok(c)
+  })
   api.get('/admin/mods', c => c.json(db.all("SELECT id, handle FROM users WHERE role = 'mod' ORDER BY handle")))
   api.put('/admin/mods', async c => {
     requireFresh(c)
@@ -526,6 +603,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       notify(null, [plan.sender_id, ...coming(plan)], meet(plan, en => en ? 'Meetup cancelled: spot closed' : 'Treffen fällt aus: Platz geschlossen'))
     db.run('DELETE FROM alerts WHERE area = ?', slug)
     db.run('DELETE FROM checkins WHERE area = ?', slug)
+    db.run('DELETE FROM lost WHERE area = ?', slug)
   }
   const save = (slug: string, status: string, code: string, f: ReturnType<typeof fields>) => {
     if (status === 'hidden') close(slug)

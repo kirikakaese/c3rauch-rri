@@ -480,6 +480,12 @@ details form{margin-top:1rem}
 .pass .who .lighter{height:9rem;margin:0}
 .pass .who div{align-content:end;color:inherit}
 .pass .who h1{font-size:3rem;color:inherit}
+.stamp{display:flex;align-items:center;gap:.5rem;width:max-content;margin:0;padding:.25rem .625rem;border:3px double var(--bg);font:400 1.25rem/1 var(--jersey);text-transform:uppercase;transform:rotate(-2deg)}
+.stamp svg{display:block;width:1.375rem}
+.hint+.wide,.count+.grid{margin-top:1rem}
+.share{display:grid;gap:1rem}
+.share img{display:block;width:100%;max-width:24rem;height:auto;margin:0 auto;border:2px solid var(--key)}
+.share .stack{margin:0}
 .pass .role{border-color:var(--bg);background:var(--bg);color:var(--key)}
 
 /* News: letters. */

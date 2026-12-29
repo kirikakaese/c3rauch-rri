@@ -5,7 +5,7 @@ import { begin, go, type Ui, UiContext, useLive, useOutdated, useRoute } from '.
 import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
 import { LighterForm } from './designer.tsx'
 import { errorText, type Key, lang, setLang, t } from './i18n.ts'
-import { Admin, AfterSmoke, AlertPage, ClinkWatch, AreaLanding, Areas, Group, Groups, Invite, MePage, News, isThere, Now, ProfilePage, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
+import { Admin, AfterSmoke, AlertPage, ClinkWatch, AreaLanding, Areas, CollectionPage, Goodbye, Group, Groups, Invite, MePage, News, isThere, Now, ProfilePage, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
 import { QrSheets } from './posters.tsx'
 import { MapEditor } from './spots.tsx'
 import { NumbersPage, StatusPage } from './status.tsx'
@@ -67,6 +67,7 @@ function App() {
       return live.online ? <Entry onCodes={setCodes} deep={/^\/[ai]\//.test(path)} /> : <p>{t('offline')}</p>
     }
     const [, a, b] = path.split('/')
+    if (live.state.closed && !/^(news|stats|me|p|admin)$/.test(a!)) return <Goodbye />
     if (path === '/' || a === 'signin' || a === 'signup') return <Now />
     if (path === '/areas') return <Areas />
     if (a === 'a' && b) return <AreaLanding slug={b} />
@@ -81,6 +82,7 @@ function App() {
     if (path === '/me') return <MePage />
     if (path === '/me/edit') return <ProfileForm />
     if (path === '/me/lighter') return <LighterForm />
+    if (path === '/me/collection') return <CollectionPage />
     if (path === '/me/security') return <Security />
     if (path === '/admin' && live.state.me.role) return <Admin />
     if (path === '/admin/qr' && live.state.me.role) return <QrSheets />
@@ -97,7 +99,7 @@ function App() {
       <Link to="/privacy">{t('privacy')}</Link><Link to="/status">{t('status')}</Link><Link to="/numbers">{t('as_title')}</Link><a href="/impressum.html">{t('legal')}</a><a href="/datenschutz.html">{t('legal_privacy')}</a>
       {!signedIn && <button class="plain" onClick={() => { setLang(lang === 'de' ? 'en' : 'de'); go(path, true); setToast(null); void begin() }}>{lang === 'de' ? 'English' : 'Deutsch'}</button>}
     </footer>
-    {signedIn && !codes && <nav aria-label="Kippr"><Logo />{([['now', 'flame'], ['areas', 'map'], ['alert', 'alarm'], ['groups', 'users'], ['stats', 'chart'], ['me', 'user']] as [Key, IconName][]).map(([k, icon]) => {
+    {signedIn && !codes && <nav aria-label="Kippr"><Logo />{([['now', 'flame'], ['areas', 'map'], ['alert', 'alarm'], ['groups', 'users'], ['stats', 'chart'], ['me', 'user']] as [Key, IconName][]).filter(([k]) => !live.state!.closed || /^(now|stats|me)$/.test(k)).map(([k, icon]) => {
       const to = k === 'now' ? '/' : '/' + k
       return <Link key={k} class={'to-' + k} to={to} current={k === 'now' ? /^\/(signin|signup)?$/.test(path) : path.startsWith(to)}><Icon name={icon} size={22} /><span>{t(k)}</span>{k === 'now' && waiting > 0 && <b class="badge">{waiting}</b>}</Link>
     })}</nav>}

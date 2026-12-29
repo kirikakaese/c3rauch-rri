@@ -1,7 +1,7 @@
 // Two phones, real browser, virtual passkeys. Set SHOTS=<folder> to keep screenshots.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -357,6 +357,16 @@ try {
   assert.equal(await b.page.getByRole('dialog').count(), 0)
   await a.page.getByText('Niemand Sichtbares draußen').waitFor()
 
+  // Both collect lighters from here on.
+  for (const [x, me, row, on, empty] of [[a, 'Ich', 'Feuerzeugsammlung', 'Ich sammle mit', 'Noch leer'], [b, 'Me', 'Lighter collection', 'Start collecting', 'Still empty']]) {
+    await x.nav(me)
+    await x.page.getByRole('link', { name: new RegExp('^' + row) }).click()
+    if (x === b) { await x.page.getByRole('button', { name: on }).waitFor(); await x.shot('collection-off') }
+    await x.tap(on)
+    await x.page.getByText(empty).waitFor()
+    await x.nav('Home')
+  }
+
   // Both at the same spot: "Got a light?" shows up on both phones, once.
   await a.tap('Einchecken')
   await a.slide('Schieben zum Einchecken')
@@ -368,6 +378,7 @@ try {
   await b.page.locator('.tile', { hasText: 'kippe' }).click()
   await b.tap('Got a light?')
   await b.page.getByText('You clink lighters with kippe.').waitFor()
+  await b.page.getByText('kippe’s lighter is now in your collection.').waitFor()
   await a.page.getByText('ash_ley steht bei dir').waitFor()
   await a.shot('clink')
   await a.tap('Zurück anstoßen')
@@ -380,6 +391,29 @@ try {
     await b.shot('profile-' + name)
   }
   await b.tap('Back')
+
+  // A lost lighter: asked on one phone, found on the other.
+  await a.tap('Feuerzeug weg?')
+  await a.shot('lost-ask')
+  await a.tap('Alle fragen')
+  await a.page.getByText('Dein Feuerzeug ist weg').waitFor()
+  await b.page.getByText('kippe is missing a lighter').scrollIntoViewIfNeeded()
+  await b.shot('lost-found')
+  await b.tap('I have it')
+  await a.page.getByText('ash_ley hat dein Feuerzeug').scrollIntoViewIfNeeded()
+  await a.shot('lost-back')
+  await a.tap('Erledigt')
+  await b.nav('Me')
+  await b.shot('me-badge')
+  await b.page.getByRole('link', { name: /^Lighter collection/ }).click()
+  await b.page.locator('.tile', { hasText: 'kippe' }).waitFor()
+  await b.shot('collection')
+  await b.nav('Me')
+  await b.page.getByRole('link', { name: 'Design your lighter', exact: true }).last().click()
+  await b.page.getByLabel('40C3', { exact: true }).check()
+  await b.shot('lighter-40c3')
+  await b.tap('Save')
+  await b.nav('Home')
   for (const [x, out, skip] of [[a, 'Schieben zum Auschecken', 'Nicht zählen'], [b, 'Slide to check out', 'Do not count']]) {
     await x.slide(out)
     await x.tap(skip)
@@ -620,7 +654,37 @@ try {
   await c.page.getByRole('dialog').getByText('kein Raucherbereich').waitFor()
   await c.shot('none-checkin')
   await c.page.setViewportSize({ width: 390, height: 844 })
+  // The event ends: goodbye for everyone, the Wrapped as a picture, nothing new.
   await c.page.goto(ORIGIN + '/app/admin')
+  await c.page.getByRole('button', { name: 'Event beenden' }).scrollIntoViewIfNeeded()
+  await c.shot('close-admin')
+  await c.tap('Event beenden')
+  await c.page.getByText('Der 40C3 ist für alle beendet.').waitFor()
+  await b.page.goto(ORIGIN + '/app/')
+  await b.tap('Got it')
+  await b.tap('Do not count')
+  await b.page.getByRole('heading', { name: 'See you at 41C3 <3' }).waitFor()
+  assert.equal(await b.page.locator('nav a').count(), 3)
+  await b.shot('goodbye')
+  await b.page.goto(ORIGIN + '/app/news')
+  await b.page.getByText(/^Institute bulletin/).waitFor()
+  await b.shot('bulletin')
+  await b.page.goto(ORIGIN + '/app/stats/wrapped')
+  const picture = b.page.locator('.share img')
+  await picture.waitFor()
+  const plain = await picture.getAttribute('src')
+  await b.page.getByLabel('Show cigarettes').check()
+  await b.page.waitForFunction(old => document.querySelector('.share img').src !== old, plain)
+  if (process.env.SHOTS) for (const [name, src] of [['picture', plain], ['picture-smokes', await picture.getAttribute('src')]]) writeFileSync(join(process.env.SHOTS, name + '.png'), Buffer.from(src.split(',')[1], 'base64'))
+  await picture.scrollIntoViewIfNeeded()
+  await b.shot('share')
+  const out = await phone('en')
+  await out.page.goto(ORIGIN + '/app/')
+  await out.page.getByRole('heading', { name: 'See you at 41C3 <3' }).waitFor()
+  await out.shot('goodbye-out')
+  await c.page.goto(ORIGIN + '/app/admin')
+  await c.tap('Wieder öffnen')
+  await c.page.getByRole('button', { name: 'Event beenden' }).waitFor()
   await c.tap('Sperren')
   await c.tap('Entsperren')
   await a.page.getByText('Konto erstellen').first().waitFor({ timeout: 15_000 }) // the live stream signs a suspended person out

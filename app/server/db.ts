@@ -39,6 +39,17 @@ CREATE TABLE IF NOT EXISTS clinks (
   from_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY (checkin_id, from_id)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS clinks_from ON clinks(from_id);
+-- The lighter collection: both have it turned on, one row for each side. No time, on purpose.
+CREATE TABLE IF NOT EXISTS met (
+  user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
+  other_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY (user_id, other_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS met_other ON met(other_id);
+CREATE TABLE IF NOT EXISTS lost (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users ON DELETE CASCADE,
+  area TEXT NOT NULL, finder_id TEXT REFERENCES users ON DELETE SET NULL, expires_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS groups (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT NOT NULL REFERENCES users
 ) STRICT;
@@ -114,6 +125,7 @@ export function openDb(path: string) {
   // Only on posts about an update. Those are shown large once.
   add('notices', 'version', "TEXT NOT NULL DEFAULT ''")
   add('users', 'board', 'INTEGER NOT NULL DEFAULT 0')
+  add('users', 'collect', 'INTEGER NOT NULL DEFAULT 0')
   // 0 = alert, 1 = meetup still to be announced shortly before, 2 = announced, 3 = started and counted.
   add('alerts', 'planned', 'INTEGER NOT NULL DEFAULT 0')
   // Everyone may see and join the meetup, not only the group.
@@ -158,9 +170,11 @@ export function postChangelog(db: Db, entries: { version: string; title: string;
   }))
 }
 
+export const isClosed = (db: Db) => !!db.get("SELECT 1 FROM settings WHERE key = 'closed'")
 export const ALERT_KEEP = 2 * 3600_000
 export function cleanup(db: Db, now = Date.now()) {
   db.run('DELETE FROM checkins WHERE expires_at <= ?', now)
+  db.run('DELETE FROM lost WHERE expires_at <= ?', now)
   db.run('DELETE FROM sessions WHERE expires_at <= ?', now)
   db.run('DELETE FROM invites WHERE expires_at <= ?', now)
   db.run('DELETE FROM notices WHERE expires_at <= ?', now)
