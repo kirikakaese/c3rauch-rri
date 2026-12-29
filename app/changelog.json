@@ -80,5 +80,10 @@
     "- Everyone who was at 40C3 gets the 40C3 lighter together with their Wrapped. Put it on right there.",
     "- It now covers the whole lighter, in the colours of 40C3.",
     "- Already wearing it? You keep it."
+  ] },
+  { "version": "2.9", "title": "Your 40C3 badge", "body": [
+    "- Me is now your badge, in the look of 40C3: your lighter, your numbers and the I was there stamp with the logo.",
+    "- Turn it over for the settings.",
+    "- Let someone scan the code on it to join Kippr."
   ] }
 ]

@@ -120,7 +120,7 @@ try {
   await a.page.locator('.stage [fill="url(#f-violet)"]').waitFor()
   await a.shot('lighter-flame')
   await a.tap('Speichern')
-  await a.page.locator('.who .lighter path[fill="#7f62c4"]').waitFor()
+  await a.page.locator('.lanyard .lighter path[fill="#7f62c4"]').waitFor()
 
   await a.nav('Gruppen')
   await a.page.getByLabel('Name der Gruppe').fill('Küfa-Crew')
@@ -440,6 +440,10 @@ try {
   // Sign out, then back in with the passkey.
   await a.nav('Ich')
   await a.shot('me')
+  assert.equal(await a.page.locator('.face.back').evaluate(x => x.inert), true, 'the back is out of reach until turned')
+  await a.tap('Umdrehen: Einstellungen')
+  await a.page.waitForTimeout(700)
+  await a.shot('me-back')
   await a.page.getByRole('link', { name: 'Anmeldung und Sicherheit' }).click()
   await a.page.getByText('dieses Gerät').waitFor()
   await a.shot('security')
@@ -462,6 +466,7 @@ try {
   await c.tap('Ich habe sie gespeichert')
   await c.welcome('drehtabak')
   await c.nav('Ich')
+  await c.tap('Umdrehen: Einstellungen')
   await c.page.getByRole('link', { name: 'Anmeldung und Sicherheit' }).click()
   await c.page.getByRole('button', { name: '2FA einschalten' }).scrollIntoViewIfNeeded()
   await c.shot('totp-off')

@@ -10,6 +10,7 @@ import { LIGHTER_BOX, lighterDefs, lighterFor, lighterShapes, parseDesign, SPARK
 import type { Profile, Role, Splash, Visibility } from '../shared/model.ts'
 import { DURATIONS, VISIBILITIES } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, useLive, useUi } from './app.ts'
+import { EVENT } from './event.tsx'
 import { areaName, areaWhere, type Key, t } from './i18n.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { VenueMap } from './map.tsx'
@@ -175,8 +176,11 @@ export function CheckinForm({ area, kind, onDone }: { area?: string; kind: 'here
 
 export const Tags = ({ tags }: { tags: string[] }) => tags.length ? <ul class="tags">{tags.map(x => <li>{t(x as Key)}</li>)}</ul> : null
 
+/** With the logo of the event it stands for. */
+export const Stamp = ({ of }: { of: Profile }) => of.was40c3 ? <p class="stamp"><Art svg={EVENT.logo} />{t('was_there')}</p> : null
+
 /** The card at the top of a profile: lighter, name, and what goes under it. */
 export const Pass = ({ of, lighter, children }: { of: Profile; lighter: ComponentChildren; children?: ComponentChildren }) => <section class="pass"><p class="strip"><span>Model Citizen</span><Art svg={star} /></p>
   <div class="who me">{lighter}<div><h1>{of.handle}</h1><RoleTag of={of} />{of.pronouns && <p>{of.pronouns}</p>}{children}</div></div>
-  {of.was40c3 && <p class="stamp"><Art svg={logo} />{t('was_there')}</p>}</section>
+  <Stamp of={of} /></section>
 export const placeOf = (slug: string) => areaName(areaBySlug(slug))

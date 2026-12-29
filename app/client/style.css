@@ -545,6 +545,52 @@ nav a[aria-current] .badge{background:var(--bg);color:var(--key)}
 .meet>button:not(.plain){--key:var(--meet);padding-inline:.75rem}
 .meet>.primary:hover{background:var(--key);border-color:var(--key)}
 
+/* Me: a badge on a lanyard, in the look of the event. The back holds the settings. */
+/* One block per event. */
+.lanyard-40c3{--c1:#75b54b;--c2:#13aea3;--c3:#f28931;--c4:#eb5d9d;--c5:#999fcd}
+.blocks .c1{fill:var(--c1)}
+.blocks .c2{fill:var(--c2)}
+.blocks .c3{fill:var(--c3)}
+.blocks .c4{fill:var(--c4)}
+.blocks .c5{fill:var(--c5)}
+/* The swing must not widen the page. */
+#root:has(.lanyard){overflow-x:clip}
+.lanyard{position:relative;max-width:24rem;margin:0 auto;padding-top:5.5rem;perspective:70rem;transform-origin:50% -4rem;animation:sway 1.1s var(--ease)}
+@keyframes sway{from{transform:rotate(-4deg)}40%{transform:rotate(2deg)}70%{transform:rotate(-.8deg)}}
+.strap{position:absolute;bottom:calc(100% - 6.25rem);left:calc(50% - 1rem);width:2rem;height:11rem;transform-origin:50% 100%;transform:rotate(24deg);background:repeating-linear-gradient(var(--c1) 0 1rem,var(--c2) 0 2rem,var(--c3) 0 3rem,var(--c4) 0 4rem,var(--c5) 0 5rem)}
+.strap+.strap{transform:rotate(-24deg)}
+.flip{position:relative;display:grid;transform-style:preserve-3d;transition:transform .6s var(--ease)}
+.turned .flip{transform:rotateY(180deg)}
+.face{grid-area:1/1;display:flex;flex-direction:column;min-width:0;margin:0;border:2px solid var(--key);background:var(--bg);backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.face.back{transform:rotateY(180deg)}
+.face:before{content:"";position:absolute;top:.75rem;left:calc(50% - 2rem);width:4rem;height:.875rem;background:var(--bg);border:2px solid var(--key)}
+.blocks{display:block;width:100%;flex:none}
+.blocks:last-child{margin-top:auto;transform:rotate(180deg)}
+.lanyard .name{padding:.25rem 1rem .875rem}
+.lanyard h1{margin:0;font-size:3.5rem;color:var(--key);text-transform:none}
+.lanyard h1:after{content:none}
+.lanyard .name p{color:var(--soft)}
+.lanyard .mid{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;padding:0 1rem}
+.lanyard .mid>a{display:grid;place-items:center;border:2px solid var(--c1)}
+.lanyard .mid .lighter{height:13rem}
+.lanyard .mid>div{display:grid;gap:.75rem;align-content:space-between;justify-items:center}
+.lanyard .mid button{display:grid;gap:.375rem;width:100%;padding:0;border:0;background:none}
+.lanyard .mid .qr{display:block;width:100%}
+.lanyard .mid small{font-family:Hack,monospace;font-size:.6875rem;letter-spacing:0;color:var(--soft)}
+.lanyard .stamp{color:var(--c3);border-color:var(--c3);font-size:1.25rem;line-height:.95;max-width:100%;padding:.375rem .625rem;transform:rotate(-5deg)}
+.lanyard .stamp svg{width:2.25rem}
+.lanyard dl{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:0;padding:.875rem 1rem}
+.lanyard dl div{display:flex;flex-direction:column-reverse;justify-content:flex-end;gap:.25rem;min-width:0}
+.lanyard dd{margin:0;font:400 2.75rem/.8 var(--jersey);color:var(--c3);font-variant-numeric:tabular-nums}
+.lanyard dl div+div dd{color:var(--c2)}
+.lanyard dl div+div+div dd{color:var(--c4)}
+.lanyard dt{font-size:.6875rem;line-height:1.2;color:var(--soft);overflow-wrap:anywhere;hyphens:auto}
+.lanyard .rows{margin:0;padding:0 .75rem}
+.turn{display:flex;margin:.75rem auto 0}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;max-width:24rem;margin:.75rem auto 0}
+.quick>*{padding-inline:.5rem;font-size:1.1875rem}
+.quick>:nth-child(5){grid-column:1/-1}
+
 /* The 40C3 design in the Wrapped. */
 .slide.gift .lighter{height:16rem;margin:1rem auto}
 

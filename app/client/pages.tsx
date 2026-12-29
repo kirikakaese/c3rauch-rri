@@ -12,13 +12,14 @@ import { designText, isDrawing } from '../shared/lighter.ts'
 import type { Alert, Answer, Board, Collection, Lost, Notice, Person, PersonPage, State, Profile, Smokes, Wrapped } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, MAX_TAGS, TAGS } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, minutesLeft, useLive, useNow, useUi } from './app.ts'
+import { Blocks, EVENT_ID } from './event.tsx'
 import { areaName, areaWhere, date, type Key, lang, setLang, t, time, weekday, weekdayTime } from './i18n.ts'
 import { Icon } from './icons.tsx'
 import { num, Smoke, VenueMap } from './map.tsx'
 import * as push from './push.ts'
 import { SharePicture } from './share.tsx'
 import { SuggestDialog } from './spots.tsx'
-import { Art, AreaSelect, arrivedAt, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Hero, Lighter, Link, NoAreas, Pass, placeOf, Qr, RoleTag, Row, Slide, struck, Tags, tooFast, useArea, useStored } from './ui.tsx'
+import { Art, AreaSelect, arrivedAt, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Hero, Lighter, Link, NoAreas, Pass, placeOf, Qr, RoleTag, Row, Slide, Stamp, struck, Tags, tooFast, useArea, useStored } from './ui.tsx'
 
 const useState$ = () => useLive().state!
 type Open = 'here' | 'soon' | null
@@ -671,30 +672,48 @@ export function ProfileForm() {
   </form>
 }
 
+/** The badge on its lanyard: who you are on the front, settings on the back. */
 export function MePage() {
-  const { me, checkin } = useState$(), { run } = useUi(), now = useNow()
+  const { me, checkin, closed } = useState$(), { run } = useUi(), now = useNow()
+  const [turned, setTurned] = useState(false), [smoked, setSmoked] = useState<Smokes>(), [met, setMet] = useState<number>()
   const [blocked, setBlocked] = useState<{ id: string; handle: string; lighter: string }[]>([]), [dialog, setDialog] = useState<'invite' | 'quiet' | 'push' | 'blocked' | null>(null)
   const loadBlocked = async () => setBlocked(await api('GET', '/blocks'))
-  useEffect(() => { void loadBlocked().catch(() => {}) }, [])
+  useEffect(() => {
+    void loadBlocked().catch(() => {})
+    void api('GET', '/smokes').then(setSmoked, () => {})
+    void api('GET', '/collection').then((c: Collection) => setMet(c.met.length), () => {})
+  }, [])
   const quiet = me.quietUntil > now, here = checkin?.kind === 'here' && checkin.expiresAt > now, close = () => setDialog(null)
   const other = lang === 'de' ? 'en' : 'de'
+  const numbers: [Key, number | undefined][] = [['w_smoked', smoked?.total], ['plans', smoked && smoked.meets.hosted + smoked.meets.joined], ['share_met', met]]
   return <>
-    <Pass of={me} lighter={<Link to="/me/lighter" label={t('edit_lighter')}><Lighter of={me} lit={here} fuel={here ? fuelOf(checkin, now) : 1} /></Link>}>{me.dect && <p>DECT <span class="mono">{me.dect}</span></p>}</Pass>
-    {me.bio && <p class="bio">{me.bio}</p>}<Tags tags={me.tags} />
-    <ul class="rows">
-      <Row icon="qr" label={t('invite_app')} value={t('invite_app_row')} onClick={() => setDialog('invite')} />
-      <Row icon="user" label={t('view_me')} to={'/p/' + me.id} />
-      <Row icon="pencil" label={t('edit_profile')} to="/me/edit" />
-      <Row icon="palette" label={t('edit_lighter')} to="/me/lighter" />
-      <Row icon="book" label={t('coll')} value={t('coll_row')} to="/me/collection" />
-      <Row icon="moon" label={t('quiet')} value={quiet ? t('quiet_until', { time: time(me.quietUntil) }) : t('quiet_hint')} on={quiet} onClick={() => quiet ? run(() => api('PUT', '/me/quiet', { minutes: 0 })) : setDialog('quiet')} />
-      <Row icon="bell" label={t('push')} on={push.enabled()} onClick={() => setDialog('push')} />
-      <Row icon="key" label={t('security')} to="/me/security" />
-      <Row icon="language" label={t('language')} value={lang === 'de' ? 'Deutsch' : 'English'} onClick={() => { setLang(other); void run(() => api('PUT', '/me/lang', { lang: other })) }} />
-      <Row icon="ban" label={t('blocked_people')} value={blocked.length ? String(blocked.length) : t('blocked_none')} onClick={() => setDialog('blocked')} />
-      {me.role && <Row icon="shield" label={t('admin')} to="/admin" />}
-      <Row icon="heart" label={t('quit_help')} value={`${t('quit_text')} 0800 8 31 31 31`} href="tel:+498008313131" />
-    </ul>
+    <div class={`lanyard lanyard-${EVENT_ID}${turned ? ' turned' : ''}`}>
+      <i class="strap" aria-hidden="true" /><i class="strap" aria-hidden="true" />
+      <div class="flip">
+        <section class="face" inert={turned}><Blocks />
+          <div class="name"><h1>{me.handle}</h1><RoleTag of={me} /><p>{[me.pronouns, me.dect && `DECT ${me.dect}`].filter(Boolean).join(', ')}</p>{me.tags.length > 0 && <p>{me.tags.map(x => t(x as Key)).join(', ')}</p>}</div>
+          <div class="mid"><Link to="/me/lighter" label={t('edit_lighter')}><Lighter of={me} lit={here} fuel={here ? fuelOf(checkin, now) : 1} /></Link>
+            <div>{!closed && <button aria-label={t('invite_app')} onClick={() => setDialog('invite')}><Qr text={location.origin + '/app/signup'} label="" /><small>{t('badge_scan')}</small></button>}<Stamp of={me} /></div></div>
+          <dl>{numbers.map(([k, n]) => <div key={k}><dt>{t(k)}</dt><dd>{n ?? ' '}</dd></div>)}</dl><Blocks /></section>
+        <section class="face back" inert={!turned}><Blocks />
+          <ul class="rows">
+            <Row icon="user" label={t('view_me')} to={'/p/' + me.id} />
+            <Row icon="bell" label={t('push')} on={push.enabled()} onClick={() => setDialog('push')} />
+            <Row icon="key" label={t('security')} to="/me/security" />
+            <Row icon="language" label={t('language')} value={lang === 'de' ? 'Deutsch' : 'English'} onClick={() => { setLang(other); void run(() => api('PUT', '/me/lang', { lang: other })) }} />
+            <Row icon="ban" label={t('blocked_people')} value={blocked.length ? String(blocked.length) : t('blocked_none')} onClick={() => setDialog('blocked')} />
+            <Row icon="heart" label={t('quit_help')} value={`${t('quit_text')} 0800 8 31 31 31`} href="tel:+498008313131" />
+          </ul><Blocks /></section>
+      </div>
+      <button class="turn" aria-pressed={turned} onClick={() => setTurned(!turned)}><Icon name="refresh" />{t(turned ? 'badge_front' : 'badge_back')}</button>
+    </div>
+    <div class="quick">
+      <Link class="button" to="/me/lighter"><Icon name="palette" />{t('edit_lighter')}</Link>
+      <Link class="button" to="/me/collection"><Icon name="book" />{t('coll')}</Link>
+      <Link class="button" to="/me/edit"><Icon name="pencil" />{t('edit_profile')}</Link>
+      <button role="switch" aria-checked={quiet} class={quiet ? 'primary' : ''} onClick={() => quiet ? run(() => api('PUT', '/me/quiet', { minutes: 0 })) : setDialog('quiet')}><Icon name="moon" />{quiet ? t('quiet_until', { time: time(me.quietUntil) }) : t('quiet')}</button>
+      {me.role && <Link class="button" to="/admin"><Icon name="shield" />{t('admin')}</Link>}
+    </div>
     {dialog === 'invite' && <InviteDialog onClose={close} />}
     {dialog === 'quiet' && <Dialog title={t('quiet')} onClose={close}><p>{t('quiet_hint')}</p><div class="three">{[1, 4, 10].map(n =>
       <button onClick={async () => { if (await run(() => api('PUT', '/me/quiet', { minutes: n * 60 }))) close() }}>{t('hours', { n })}</button>)}</div></Dialog>}
