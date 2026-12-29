@@ -49,8 +49,15 @@ After every install or update, as root: `sh /opt/c3rauch-rri/deploy/check.sh`
 It prints PASS or FAIL for the secrets file, the security headers, the https redirect, hidden files, the port, the services and the last backup.
 It changes nothing and sends ten requests. Fix every FAIL before you announce the app.
 
-Update, as root in `/opt/c3rauch-rri/app`: `su -s /bin/sh kippr-build -c 'git pull && npm ci --ignore-scripts && npm run build' && systemctl restart kippr`. Never run `git` or `npm` there as root, and never give the files to `kippr`.
-A server installed before `kippr-build` existed has a root-owned tree. Move it over once: run the `useradd ... kippr-build` line from above, then `chown -R kippr-build: /opt/c3rauch-rri`.
+Update, as root, one command:
+
+```bash
+cd /opt/c3rauch-rri && git fetch origin claude/dazzling-clarke-mf7wdc && git show FETCH_HEAD:deploy/update.sh | sh
+```
+
+It checks `/etc/kippr.env` and the tools, backs up the database, fetches and builds as `kippr-build` (a root-owned tree from an older install is handed over on the way), installs a changed Caddyfile or systemd unit, restarts `kippr`, waits for it to answer and runs `deploy/check.sh`.
+It stops at the first failure, says whether the old version is still running and prints the command that goes back to the commit that was deployed before. Running it again is safe.
+
 Backups: `/var/lib/kippr/backups`. To restore, stop `kippr`, copy one over `/var/lib/kippr/kippr.db`, delete `kippr.db-wal` and `kippr.db-shm`, and start again.
 
 ## Develop
