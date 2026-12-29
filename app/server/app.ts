@@ -42,10 +42,11 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     c.header('Referrer-Policy', 'same-origin')
     c.header('Permissions-Policy', 'geolocation=(), camera=(), microphone=()')
     c.header('Strict-Transport-Security', 'max-age=31536000')
+    // Here and not in the API's own middleware, so refusals that never get that far (wrong origin, too large) carry it too.
+    if (c.req.path.startsWith('/app/api/')) c.header('Cache-Control', 'no-store')
   })
-  api.use('*', bodyLimit({ maxSize: 16 * 1024 }), async (c, next) => {
+  api.use('*', bodyLimit({ maxSize: 16 * 1024, onError: c => c.json({ error: 'too_large' }, 413) }), async (c, next) => {
     if (c.req.method !== 'GET' && c.req.header('origin') !== cfg.origin) throw new Fail(403, 'bad_origin')
-    c.header('Cache-Control', 'no-store')
     await next()
   })
   app.onError((e, c) => {
@@ -80,14 +81,15 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       return at.length ? Math.round(Math.max(...at)) : null
     } catch { return null }
   }
-  api.get('/status', c => c.json({
+  // Both are open to anyone and cost a directory scan or a dozen whole-table queries, so an answer is reused for a few seconds.
+  const cached = <T>(f: () => T) => { let until = 0, v: T; return () => { if (Date.now() >= until) { v = f(); until = Date.now() + 5000 } return v } }
+  const status = cached(() => ({
     since, online: stream.online(), backupAt: backupAt(),
     version: db.get("SELECT version FROM notices WHERE version <> '' ORDER BY created_at DESC LIMIT 1")?.version ?? '', // also proves the database answers
   } satisfies Status))
-  api.get('/numbers', c => {
-    const all = adminStats(db, stream.online(), stream.peak())
-    return c.json(findSession(db, c)?.user.role ? all : publicStats(all))
-  })
+  api.get('/status', c => c.json(status()))
+  const numbers = cached(() => { const all = adminStats(db, stream.online(), stream.peak()); return { all, open: publicStats(all) } })
+  api.get('/numbers', c => c.json(numbers()[findSession(db, c)?.user.role ? 'all' : 'open']))
   api.route('/', authRoutes(deps, requireUser))
   api.use('*', requireUser)
 
@@ -197,6 +199,11 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
 
   // Check-in
+  // The place is self-declared, so a script could farm the ranking and the bulletin's top area. Checking in always works,
+  // but it counts at most 4 times an hour and 30 times a day. Only a counter per account, no place and no time.
+  const counts = (id: string) => {
+    try { limit('at:' + id, 4, 60); limit('at-day:' + id, 30, 24 * 60); return true } catch { return false }
+  }
   api.post('/checkin', async c => {
     const b = await body(c), u = c.get('user'), slug = area(b.area).slug
     const kind = oneOf(b.kind, ['here', 'soon'])
@@ -206,7 +213,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       const old = db.get('SELECT * FROM checkins WHERE user_id = ?', u.id)
       // Same place, still running: keep the id so "Coming!" replies survive arriving.
       const same = old && old.area === slug && old.expires_at > Date.now()
-      if (kind === 'here' && !(same && old.kind === 'here')) tally(db, u.id, 'at:' + slug)
+      if (kind === 'here' && !(same && old.kind === 'here') && counts(u.id)) tally(db, u.id, 'at:' + slug)
       if (same)
         db.run('UPDATE checkins SET kind = ?, visibility = ?, expires_at = ? WHERE id = ?', kind, visibility, until, old.id)
       else {
@@ -396,7 +403,11 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.delete('/groups/:id/members/:user', c => {
     const target = c.req.param('user'), self = target === c.get('user').id, g = group(c, !self)
     callOff(c.get('user').id, 'sender_id = ? AND group_id = ?', target, g.id)
-    db.tx(() => leaveGroup(db, g.id, target))
+    db.tx(() => {
+      leaveGroup(db, g.id, target)
+      // Whoever was removed must not walk back in with the old link.
+      if (!self) db.run('DELETE FROM invites WHERE group_id = ?', g.id)
+    })
     return ok(c)
   })
   api.post('/groups/:id/invite', c => {
@@ -590,12 +601,20 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (c.get('user').role !== 'admin') throw new Fail(404, 'gone')
     await next()
   })
+  /** Every moderation action leaves a line that only admins read, so nobody moderates unseen. */
+  const logged = (c: Ctx, action: string, target = '') =>
+    db.run('INSERT INTO modlog (actor, action, target, created_at) VALUES (?,?,?,?)', c.get('user').handle, action, target, Date.now())
+  api.get('/admin/log', c => {
+    if (c.get('user').role !== 'admin') throw new Fail(404, 'gone')
+    return c.json(db.all('SELECT actor, action, target, created_at AS createdAt FROM modlog ORDER BY id DESC LIMIT 200'))
+  })
   /** Ends the event, or opens it again. What it ends (check-ins, meetups) does not come back. */
   api.put('/admin/closed', async c => {
     if (c.get('user').role !== 'admin') throw new Fail(404, 'gone')
     requireFresh(c)
     const on = oneOf((await body(c)).on, [true, false])
     if (on === isClosed(db)) return ok(c)
+    logged(c, on ? 'closed' : 'opened')
     if (!on) db.run("DELETE FROM settings WHERE key = 'closed'")
     else {
       callOff('', '1')
@@ -613,16 +632,25 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     const b = await body(c), on = oneOf(b.on, [true, false]), u = db.get('SELECT * FROM users WHERE handle = ?', text(b.handle, 40, 1))
     if (!u || (on && u.suspended)) throw new Fail(404, 'no_person')
     if (u.role === 'admin') throw new Fail(400, 'bad_request')
-    if (db.run('UPDATE users SET role = ? WHERE id = ? AND role <> ?', on ? 'mod' : '', u.id, on ? 'mod' : '') && on) notify(null, [u.id], r => r.lang === 'en'
+    const changed = db.run('UPDATE users SET role = ? WHERE id = ? AND role <> ?', on ? 'mod' : '', u.id, on ? 'mod' : '')
+    if (changed) logged(c, on ? 'mod_granted' : 'mod_revoked', u.handle)
+    if (changed && on) notify(null, [u.id], r => r.lang === 'en'
       ? { title: 'You are a moderator now', body: 'You find reports and the map editor under Me, Moderation.', url: '/app/admin', tag: 'moderation' }
       : { title: 'Du bist jetzt in der Moderation', body: 'Meldungen und den Karteneditor findest du unter Ich, Moderation.', url: '/app/admin', tag: 'moderation' }, WEEK)
     return ok(c)
   })
-  api.get('/admin/reports', c => c.json({
-    reports: db.all(`SELECT r.id, r.user_id AS userId, r.handle, r.reason, r.created_at AS createdAt, u.bio, u.pronouns, u.lighter, u.suspended, x.handle AS reporter
-      FROM reports r LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users x ON x.id = r.reporter_id ORDER BY r.created_at DESC LIMIT 200`),
-    suspended: db.all('SELECT id, handle FROM users WHERE suspended = 1 ORDER BY handle'),
-  }))
+  // Reports about the moderation itself are for the admins alone, and so is who reported: a moderator must not be able to
+  // look up, drop or answer a report about themselves or a colleague.
+  const TEAM = "(SELECT id FROM users WHERE role <> '')"
+  api.get('/admin/reports', c => {
+    const admin = c.get('user').role === 'admin' ? 1 : 0
+    return c.json({
+      reports: db.all(`SELECT r.id, r.user_id AS userId, r.handle, r.reason, r.created_at AS createdAt, u.bio, u.pronouns, u.lighter, u.suspended, CASE WHEN ? THEN x.handle END AS reporter
+        FROM reports r LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users x ON x.id = r.reporter_id
+        WHERE ? OR r.user_id IS NULL OR r.user_id NOT IN ${TEAM} ORDER BY r.created_at DESC LIMIT 200`, admin, admin),
+      suspended: db.all('SELECT id, handle FROM users WHERE suspended = 1 ORDER BY handle'),
+    })
+  })
   api.get('/admin/spots', c => c.json(adminPlaces(db, cfg.areas)))
   const fields = (b: Record<string, unknown>) => {
     const name = text(b.name_de, 40, 1), where = text(b.where_de, 80, 1)
@@ -639,6 +667,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.post('/admin/spots', async c => {
     const b = await body(c), slug = nextSpot()
     db.run("INSERT INTO spots VALUES (?,'live',?,?,?,?,?,?,'',NULL,?,?)", slug, ...fields(b), Date.now(), freeCode(b.code, slug))
+    logged(c, 'spot_added', slug)
     return ok(c)
   })
   /** Nobody may be sent to a closed spot, so its check-ins, alerts and meetups end with it. Announced first, while the name still shows. */
@@ -658,6 +687,8 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     const b = await body(c), f = fields(b), status = oneOf(b.status, ['live', 'hidden']), slug = c.req.param('slug')
     const old = db.get('SELECT * FROM spots WHERE slug = ?', slug)
     if (old ? old.status === 'deleted' : !cfg.areas.some(a => a.slug === slug)) throw new Fail(404, 'gone')
+    // Hiding ends the spot's meetups for good. Every moderator may still do it, a spot can be gone at any hour, but not from a session someone left open.
+    if (status === 'hidden') requireFresh(c)
     if (old?.status === 'pending') {
       if (status !== 'live') throw new Fail(400, 'bad_request')
       const next = nextSpot()
@@ -667,9 +698,11 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
         title: r.lang === 'en' ? 'Your smoking spot is on the map' : 'Dein Raucherplatz ist auf der Karte',
         body: r.lang === 'en' ? `${f[1]}, ${f[3]}. Thanks!` : `${f[0]}, ${f[2]}. Danke!`, url: '/app/areas', tag: 'spot-' + slug,
       }), WEEK)
+      logged(c, 'spot_approved', next)
       return ok(c)
     }
     save(slug, status, status === 'live' ? freeCode(b.code, slug) : text(b.code ?? '', 3), f)
+    logged(c, status === 'hidden' ? 'spot_hidden' : 'spot_changed', slug)
     return ok(c)
   })
   /** Takes everything off the map. Hidden, not erased: statistics still need the names, and it can be undone. */
@@ -678,12 +711,14 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     if (c.get('user').role !== 'admin') throw new Fail(404, 'gone')
     requireFresh(c)
     for (const p of places(db, cfg.areas)) if (!p.hidden) save(p.slug, 'hidden', p.code, [p.name_de, p.name_en, p.where_de, p.where_en, p.x, p.y])
+    logged(c, 'spots_cleared')
     return ok(c)
   })
   api.post('/admin/spots/:slug/reject', async c => {
     const reason = text((await body(c)).reason, 200), slug = c.req.param('slug'), old = db.get("SELECT * FROM spots WHERE slug = ? AND status = 'pending'", slug)
     if (!old) throw new Fail(404, 'gone')
     db.run('DELETE FROM spots WHERE slug = ?', slug)
+    logged(c, 'spot_rejected', old.name_de)
     notify(null, [old.user_id], r => ({
       title: r.lang === 'en' ? 'Your smoking spot was not added' : 'Dein Raucherplatz wurde nicht übernommen',
       body: [old.name_de, reason].filter(Boolean).join(': '), url: '/app/areas', tag: 'spot-' + slug,
@@ -695,27 +730,34 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     const slug = c.req.param('slug')
     if (!cfg.areas.some(a => a.slug === slug)) throw new Fail(404, 'gone')
     freeCode('', slug)
-    db.run("DELETE FROM spots WHERE slug = ? AND status <> 'deleted'", slug)
+    if (db.run("DELETE FROM spots WHERE slug = ? AND status <> 'deleted'", slug)) logged(c, 'spot_reset', slug)
     return ok(c)
   })
   /** For good. An emptied row stays, see db.ts. */
   api.delete('/admin/spots/:slug/forever', c => {
+    // Ends meetups like hiding does and cannot be undone at all, so like clearing the map it is for admins.
+    if (c.get('user').role !== 'admin') throw new Fail(404, 'gone')
+    requireFresh(c)
     const slug = c.req.param('slug')
     if (!places(db, cfg.areas).some(p => p.slug === slug)) throw new Fail(404, 'gone')
     close(slug)
     save(slug, 'deleted', '', ['', '', '', '', 0, 0])
+    logged(c, 'spot_deleted', slug)
     return ok(c)
   })
   api.delete('/admin/reports/:id', c => {
-    db.run('DELETE FROM reports WHERE id = ?', c.req.param('id'))
+    const r = db.get(`SELECT handle FROM reports WHERE id = ? AND (? OR user_id IS NULL OR user_id NOT IN ${TEAM})`, c.req.param('id'), c.get('user').role === 'admin' ? 1 : 0)
+    if (r && db.run('DELETE FROM reports WHERE id = ?', c.req.param('id'))) logged(c, 'report_deleted', r.handle)
     return c.json({ ok: true })
   })
   api.post('/admin/news', async c => {
     const b = await body(c), title = text(b.title, 80, 1), id = randomUUID(), loud = oneOf(b.push, [true, false]), version = text(b.version ?? '', 12).replace(/^v(?=\d)/i, '')
     if (typeof b.body !== 'string') throw new Fail(400, 'bad_request')
+    if (loud) requireFresh(c) // a push to every phone cannot be taken back
     const lines = b.body.split(/\r?\n/).map(l => text(l, 2000)).join('\n').trim() // text() alone would flatten the paragraphs
     if (lines.length > 2000) throw new Fail(400, 'bad_request')
     db.run('INSERT INTO notices VALUES (?,NULL,NULL,?,?,?,?,NULL,?)', id, title, lines, '', Date.now(), version)
+    logged(c, 'news_posted', title)
     if (loud) void (async () => {
       const ids = db.all('SELECT DISTINCT s.user_id id FROM push_subscriptions p JOIN sessions s ON s.id = p.session_id').map(r => r.id as string)
       // In portions, so that hundreds of phones do not mean hundreds of connections at once.
@@ -724,6 +766,8 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return ok(c)
   })
   api.delete('/admin/news/:id', c => {
+    const n = db.get('SELECT title FROM notices WHERE id = ? AND user_id IS NULL', c.req.param('id'))
+    if (n) logged(c, 'news_deleted', n.title)
     db.run('DELETE FROM notices WHERE id = ? AND user_id IS NULL', c.req.param('id'))
     return ok(c)
   })
@@ -735,6 +779,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     const d = parseDesign(db.get('SELECT lighter FROM users WHERE id = ?', id)?.lighter ?? '')
     if (d && isDrawing(d.art)) {
       db.run('UPDATE users SET lighter = ? WHERE id = ?', designText({ ...d, art: 'plain' }), id)
+      logged(c, 'drawing_removed', db.get('SELECT handle FROM users WHERE id = ?', id)!.handle)
       notify(null, [id], r => r.lang === 'en'
         ? { title: 'Your drawing was removed', body: 'The moderators removed the drawing on your lighter. Colours and account stay.', url: '/app/me/lighter', tag: 'moderation' }
         : { title: 'Dein Bild wurde entfernt', body: 'Die Moderation hat das Bild auf deinem Feuerzeug entfernt. Farben und Konto bleiben.', url: '/app/me/lighter', tag: 'moderation' }, WEEK)
@@ -742,12 +787,13 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return ok(c)
   })
   api.put('/admin/users/:id', async c => {
+    requireFresh(c) // suspending ends sessions and meetups, which do not come back
     const suspended = oneOf((await body(c)).suspended, [true, false]), id = c.req.param('id')
     if (id === c.get('user').id) throw new Fail(400, 'bad_request')
-    const target = db.get('SELECT role FROM users WHERE id = ?', id)
+    const target = db.get('SELECT role, handle FROM users WHERE id = ?', id)
     if (target?.role && c.get('user').role !== 'admin') throw new Fail(403, 'is_mod')
     db.tx(() => {
-      db.run('UPDATE users SET suspended = ? WHERE id = ?', suspended ? 1 : 0, id)
+      if (db.run('UPDATE users SET suspended = ? WHERE id = ? AND suspended <> ?', suspended ? 1 : 0, id, suspended ? 1 : 0)) logged(c, suspended ? 'suspended' : 'unsuspended', target!.handle)
       if (!suspended) return
       for (const t of ['sessions', 'checkins']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, id)
       // Their meetups would stay hidden and come back with the account, so they end here, and the guests hear of it.

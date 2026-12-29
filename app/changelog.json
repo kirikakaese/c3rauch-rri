@@ -100,5 +100,12 @@
     "- Stats: your last 7 days are now cigarettes, as long as the number you smoked. Your largest round and the top 3 of the ranking stand on the street too.",
     "- Everything else got the new look: alerts, profiles, the lighter collection, news, settings, moderation.",
     "- New here, or lost? A short tour shows you around. Start it again any time from Me."
+  ] },
+  { "version": "3.1", "title": "Safety check", "body": [
+    "- Totals of everyone, like cigarettes counted, now show from 5 people on and are rounded. Nobody can work out your number.",
+    "- Deleted your account? Your nickname stays reserved for 30 days, so nobody can pose as you.",
+    "- Moderators confirm their sign-in before sensitive actions, and the admins can see what the moderation did.",
+    "- Signing in and signing up works more fairly when many people share one network.",
+    "- If someone enters your password with a wrong 2FA code, you get a notice."
   ] }
 ]

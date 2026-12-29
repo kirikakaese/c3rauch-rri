@@ -13,6 +13,9 @@
 
 robert-rauch-institut.de {
 	encode zstd gzip
+	# For the whole host: the site, redirects and Caddy's own error pages. "?" leaves the app's own headers alone instead of sending them twice.
+	header ?Strict-Transport-Security "max-age=31536000"
+	header ?Referrer-Policy same-origin
 	handle /app/* {
 		reverse_proxy 127.0.0.1:8787 {
 			flush_interval -1
@@ -31,5 +34,6 @@ robert-rauch-institut.de {
 }
 
 www.robert-rauch-institut.de {
+	header Strict-Transport-Security "max-age=31536000"
 	redir https://robert-rauch-institut.de{uri} permanent
 }

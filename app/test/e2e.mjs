@@ -12,7 +12,7 @@ import { totp, totpStep } from '../server/crypto.ts'
 const { chromium } = createRequire(import.meta.url)('playwright')
 const PORT = 8799, ORIGIN = `http://localhost:${PORT}`, data = mkdtempSync(join(tmpdir(), 'kippr-'))
 const server = spawn(process.execPath, [join(import.meta.dirname, '../server/index.ts')],
-  { env: { ...process.env, NODE_ENV: 'test', PORT, KIPPR_ORIGIN: ORIGIN, KIPPR_DATA: data, KIPPR_ADMINS: 'boss', KIPPR_WRAPPED_AT: '2026-01-01' }, stdio: ['ignore', 'pipe', 'inherit'] })
+  { env: { ...process.env, NODE_ENV: 'test', KIPPR_DEV: '1', PORT, KIPPR_ORIGIN: ORIGIN, KIPPR_DATA: data, KIPPR_ADMINS: 'boss', KIPPR_WRAPPED_AT: '2026-01-01' }, stdio: ['ignore', 'pipe', 'inherit'] })
 await new Promise((ok, fail) => { server.stdout.once('data', ok); server.once('exit', () => fail(new Error('server exited'))) })
 const browser = await chromium.launch()
 const problems = []

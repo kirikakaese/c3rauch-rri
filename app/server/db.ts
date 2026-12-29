@@ -110,9 +110,15 @@ CREATE TABLE IF NOT EXISTS spots (
   slug TEXT PRIMARY KEY, status TEXT NOT NULL, name_de TEXT NOT NULL, name_en TEXT NOT NULL, where_de TEXT NOT NULL, where_en TEXT NOT NULL,
   x REAL NOT NULL, y REAL NOT NULL, note TEXT NOT NULL DEFAULT '', user_id TEXT REFERENCES users ON DELETE CASCADE, created_at INTEGER NOT NULL
 ) STRICT;
+-- Names of deleted accounts, as a hash and nothing else, until they may be taken again.
+CREATE TABLE IF NOT EXISTS gone (handle_hash TEXT PRIMARY KEY, until INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS reports (
   id TEXT PRIMARY KEY, user_id TEXT REFERENCES users ON DELETE SET NULL, handle TEXT NOT NULL,
   reporter_id TEXT REFERENCES users ON DELETE CASCADE, reason TEXT NOT NULL, created_at INTEGER NOT NULL
+) STRICT;
+-- What the moderation did, for the admins to read. Names and not ids, so an entry outlives the accounts. Kept 30 days, like reports.
+CREATE TABLE IF NOT EXISTS modlog (
+  id INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, created_at INTEGER NOT NULL
 ) STRICT;
 `
 
@@ -201,4 +207,6 @@ export function cleanup(db: Db, now = Date.now()) {
   db.run('DELETE FROM notices WHERE expires_at <= ?', now)
   db.run('DELETE FROM alerts WHERE CASE WHEN planned THEN starts_at ELSE created_at END <= ?', now - ALERT_KEEP)
   db.run('DELETE FROM reports WHERE created_at <= ?', now - 30 * 86400_000)
+  db.run('DELETE FROM modlog WHERE created_at <= ?', now - 30 * 86400_000)
+  db.run('DELETE FROM gone WHERE until <= ?', now)
 }

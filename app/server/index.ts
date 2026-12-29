@@ -9,10 +9,12 @@ import { cleanup, keepBadges, openDb, postChangelog } from './db.ts'
 
 const root = join(import.meta.dirname, '..')
 const env = process.env
-const dev = env.NODE_ENV !== 'production'
+// Only on request: a server that forgot its configuration must not run with a known key and without the proxy's addresses.
+const dev = env.KIPPR_DEV === '1'
+if (dev && env.NODE_ENV === 'production') throw new Error('KIPPR_DEV=1 is for development only. Remove it from the environment.')
 const need = (name: string, fallback: () => string) => {
   if (env[name]) return env[name]
-  if (!dev) throw new Error(`${name} is not set. Run "npm run -s keys" to create the secrets.`)
+  if (!dev) throw new Error(`${name} is not set. Run "npm run -s keys" to create the secrets, or set KIPPR_DEV=1 on your own machine to develop with throwaway ones.`)
   return fallback()
 }
 

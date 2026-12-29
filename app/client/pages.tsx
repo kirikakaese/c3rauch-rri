@@ -426,7 +426,8 @@ export function News() {
     {s.me.role && <details class="card"><summary>{t('news_write')}</summary><form onSubmit={async e => {
       e.preventDefault()
       setBusy(true)
-      if (await run(async () => { await api('POST', '/admin/news', { title, body: text, push, version }); await load() }, t('news_done'))) { setTitle(''); setText(''); setVersion(''); setPush(false) }
+      // Emptying the form is part of the action, so that it also happens when the action runs again after confirming the sign-in.
+      await run(async () => { await api('POST', '/admin/news', { title, body: text, push, version }); await load(); setTitle(''); setText(''); setVersion(''); setPush(false) }, t('news_done'))
       setBusy(false)
     }}>
       <Field label={t('news_title')}><input required maxLength={80} value={title} onInput={e => setTitle(e.currentTarget.value)} /></Field>
@@ -730,7 +731,7 @@ export function MePage() {
   </>
 }
 
-type Report = { id: string; userId: string | null; handle: string; reason: string; createdAt: number; bio: string | null; pronouns: string | null; lighter: string | null; suspended: number | null; reporter: string | null }
+type Report = { id: string; userId: string | null; handle: string; reason: string; createdAt: number; bio: string | null; pronouns: string | null; lighter: string | null; suspended: number | null; reporter?: string | null }
 /** Only for the people named in the server's settings. */
 function Mods() {
   const { run } = useUi(), [mods, setMods] = useState<{ id: string; handle: string }[]>([]), [name, setName] = useState('')
@@ -742,6 +743,13 @@ function Mods() {
     <form onSubmit={e => { e.preventDefault(); if (confirm(t('mod_add_confirm', { who: name.trim() }))) void put(name.trim(), true) }}>
       <Field label={t('mod_nick')}><input required maxLength={40} autocapitalize="none" autocomplete="off" value={name} onInput={e => setName(e.currentTarget.value)} /></Field>
       <button>{t('mod_add')}</button></form></section>
+}
+
+function ModLog() {
+  const { run } = useUi(), [log, setLog] = useState<{ actor: string; action: string; target: string; createdAt: number }[]>([])
+  useEffect(() => { void run(async () => setLog(await api('GET', '/admin/log'))) }, [])
+  return <section><h2>{t('modlog')}</h2><p class="hint">{t('modlog_hint')}</p>
+    {log.length ? <ul class="list">{log.map(l => <li><div><p><b>{l.actor}</b> {t(('log_' + l.action) as Key, { who: l.target })}</p><p class="muted">{date(l.createdAt)} {time(l.createdAt)}</p></div></li>)}</ul> : <p class="hint">{t('modlog_none')}</p>}</section>
 }
 
 export function Admin() {
@@ -764,7 +772,8 @@ export function Admin() {
         {r.userId && !r.suspended && <button class="danger" onClick={() => act('PUT', '/users/' + r.userId, { suspended: true })}>{t('suspend')}</button>}
         <button onClick={() => act('DELETE', '/reports/' + r.id)}>{t('dismiss')}</button></div></li>)}</ul>
     {d.suspended.length > 0 && <section><h2>{t('suspended_people')}</h2><ul class="list">{d.suspended.map(u => <li><b>{u.handle}</b><button onClick={() => act('PUT', '/users/' + u.id, { suspended: false })}>{t('unsuspend')}</button></li>)}</ul></section>}
+    {me.role === 'admin' && <ModLog />}
   </>
 }
 
-export const Privacy = () => <><h1>{t('privacy')}</h1><ul class="told">{(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11'] as const).map(k => <li>{t(k)}</li>)}</ul></>
+export const Privacy = () => <><h1>{t('privacy')}</h1><ul class="told">{(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11', 'p12'] as const).map(k => <li>{t(k)}</li>)}</ul></>

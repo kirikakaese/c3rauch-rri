@@ -40,7 +40,7 @@ export type Profile = {
 export type Me = Profile & {
   lang: string; quietUntil: number; lastVisibility: Visibility; hasPassword: boolean; hasTotp: boolean
 }
-/** `all` is what everybody counted together, null while fewer than 3 people did. */
+/** `all` is what everybody counted together, null while fewer than 5 people did, and rounded to 5. */
 /** Meetups count once they start and somebody else is coming. `most` is the largest round. */
 export type Meets = { hosted: number; joined: number; most: number; alerts: number; coming: number }
 export type Smokes = {
