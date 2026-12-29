@@ -21,7 +21,7 @@ useradd --system --no-create-home kippr
 useradd --system --create-home --home-dir /var/lib/kippr-build --shell /usr/sbin/nologin kippr-build
 install -d -o kippr-build -g kippr-build /opt/c3rauch-rri
 build() { su -s /bin/sh kippr-build -c "$*"; }
-build git clone -b claude/epic-galileo-jz1wst https://github.com/kirikakaese/c3rauch-rri /opt/c3rauch-rri
+build git clone -b claude/dazzling-clarke-mf7wdc https://github.com/kirikakaese/c3rauch-rri /opt/c3rauch-rri
 cd /opt/c3rauch-rri/app && build 'npm ci --ignore-scripts && npm run build'
 (umask 077; cat ../deploy/kippr.env.example > /etc/kippr.env; build npm run -s keys >> /etc/kippr.env)
 cp ../deploy/Caddyfile /etc/caddy/Caddyfile && cp ../deploy/kippr* /etc/systemd/system/ && rm /etc/systemd/system/kippr.env.example
