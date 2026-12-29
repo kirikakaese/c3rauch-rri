@@ -53,6 +53,11 @@ CREATE TABLE IF NOT EXISTS lost (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users ON DELETE CASCADE,
   area TEXT NOT NULL, finder_id TEXT REFERENCES users ON DELETE SET NULL, expires_at INTEGER NOT NULL
 ) STRICT;
+-- Badges of earlier events, as they were. The current one is not in here.
+CREATE TABLE IF NOT EXISTS badges (
+  user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, event TEXT NOT NULL, lighter TEXT NOT NULL,
+  smoked INTEGER NOT NULL, meets INTEGER NOT NULL, met INTEGER NOT NULL, PRIMARY KEY (user_id, event)
+) STRICT;
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS groups (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT NOT NULL REFERENCES users
@@ -171,6 +176,19 @@ export function postChangelog(db: Db, entries: { version: string; title: string;
     if (db.run('INSERT OR IGNORE INTO changelog VALUES (?)', e.version) && !db.get('SELECT 1 FROM notices WHERE version = ?', e.version))
       db.run("INSERT INTO notices VALUES (?,NULL,NULL,?,?,'',?,NULL,?)", randomUUID(), e.title, e.body.join('\n'), now + i, e.version)
   }))
+}
+
+/** At every start. Once the app runs for another event, whoever was at the last one keeps that badge.
+ *  shortcut: having an account counts as having been there, and the numbers run on across events. Settle both when the second event is added. */
+export function keepBadges(db: Db, event: string, end: number) {
+  const [last, lastEnd] = (db.get("SELECT value FROM settings WHERE key = 'event'")?.value ?? '').split(' ')
+  db.tx(() => {
+    if (last && last !== event)
+      db.run(`INSERT OR IGNORE INTO badges SELECT id, ?, lighter, (SELECT coalesce(sum(n), 0) FROM smokes WHERE user_id = u.id),
+        (SELECT coalesce(sum(n), 0) FROM tally WHERE user_id = u.id AND what IN ('meet:host', 'meet:join')), (SELECT count(*) FROM met WHERE user_id = u.id)
+        FROM users u WHERE created_at < ?`, last, Number(lastEnd))
+    db.run("INSERT OR REPLACE INTO settings VALUES ('event', ?)", `${event} ${end}`)
+  })
 }
 
 export const isClosed = (db: Db) => !!db.get("SELECT 1 FROM settings WHERE key = 'closed'")

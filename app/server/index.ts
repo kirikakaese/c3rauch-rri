@@ -4,7 +4,8 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as webpush from 'web-push'
 import { createApp } from './app.ts'
-import { cleanup, openDb, postChangelog } from './db.ts'
+import { EVENT_END, EVENT_ID } from '../shared/model.ts'
+import { cleanup, keepBadges, openDb, postChangelog } from './db.ts'
 
 const root = join(import.meta.dirname, '..')
 const env = process.env
@@ -23,6 +24,7 @@ mkdirSync(data, { recursive: true, mode: 0o700 })
 
 const db = openDb(join(data, 'kippr.db'))
 cleanup(db)
+keepBadges(db, EVENT_ID, EVENT_END)
 postChangelog(db, JSON.parse(readFileSync(join(root, 'changelog.json'), 'utf8')))
 
 const { app, remind } = createApp(db, {

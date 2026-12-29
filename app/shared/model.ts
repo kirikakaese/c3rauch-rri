@@ -47,6 +47,10 @@ export type Smokes = {
   days: { day: string; n: number }[]; total: number; all: { today: number | null; total: number | null }
   wrapped: { on: boolean; opensAt: number }; meets: Meets
 }
+/** The event the app is running for. A new id gives everyone the badge of the last event to keep, see keepBadges. */
+export const EVENT_ID = '40c3'
+/** A badge from an earlier event, with the numbers from back then. */
+export type Badge = { event: string; lighter: string; smoked: number; meets: number; met: number }
 /** Whoever had an account before this was there. */
 export const EVENT_END = Date.parse('2026-12-31T00:00:00+01:00')
 export const EVENT_DAYS = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30']

@@ -11,7 +11,7 @@ import type { State } from '../shared/model.ts'
 import { createApp } from '../server/app.ts'
 import { createSession, newRecoveryCodes } from '../server/auth.ts'
 import { totp, totpStep } from '../server/crypto.ts'
-import { cleanup, openDb, postChangelog } from '../server/db.ts'
+import { cleanup, keepBadges, openDb, postChangelog } from '../server/db.ts'
 import { clientIp } from '../server/http.ts'
 import { allowedEndpoint } from '../server/push.ts'
 
@@ -866,6 +866,27 @@ test('40C3 design: comes with the Wrapped, and whoever already wears it keeps it
   await boss.do('PUT', '/admin/closed', { on: true })
   assert.equal((await a.state()).wrappedAt, 0)
   assert.equal(await save(a), 200)
+})
+
+test('badges: kept once the next event begins, with the numbers from then, and cleared with them', async () => {
+  const { user, db } = setup(), a = user('a1'), late = user('late'), old = async (u = a) => (await u.do('GET', '/badges')).body
+  db.run('UPDATE users SET created_at = 500 WHERE id = ?', late.id)
+  db.run("UPDATE users SET lighter = 'red.steel.40c3' WHERE id = ?", a.id)
+  await a.do('POST', '/smokes', { n: 3 })
+  db.run("INSERT INTO tally VALUES (?, 'meet:host', 2), (?, 'meet:most', 9)", a.id, a.id)
+  db.run('INSERT INTO met VALUES (?,?)', a.id, late.id)
+  keepBadges(db, 'x1', 100)
+  keepBadges(db, 'x1', 100)
+  assert.deepEqual(await old(), [], 'not while the event is the current one')
+  keepBadges(db, 'x2', 900)
+  await a.do('POST', '/smokes', { n: 1 })
+  keepBadges(db, 'x2', 900)
+  assert.deepEqual(await old(), [{ event: 'x1', lighter: 'red.steel.40c3', smoked: 3, meets: 2, met: 1 }])
+  assert.deepEqual(await old(late), [], 'came after it')
+  await a.do('DELETE', '/smokes')
+  await a.do('PUT', '/me/wrapped', { on: false })
+  await a.do('DELETE', '/collection')
+  assert.deepEqual(await old(), [{ event: 'x1', lighter: 'red.steel.40c3', smoked: 0, meets: 0, met: 0 }])
 })
 
 test('closing the event: only by the admin, ends everything that runs, opens the Wrapped, can be undone', async () => {

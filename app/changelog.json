@@ -85,5 +85,10 @@
     "- Me is now your badge, in the look of 40C3: your lighter, your numbers and the I was there stamp with the logo.",
     "- Turn it over for the settings.",
     "- Let someone scan the code on it to join Kippr."
+  ] },
+  { "version": "2.10", "title": "Keep your badges", "body": [
+    "- Your badge from every event stays yours, with your lighter and your numbers. The collection is on the back of your badge.",
+    "- The badge now fits on one screen, also on small phones.",
+    "- The settings moved below the badge. On the back: about you, your tags and your badges."
   ] }
 ]

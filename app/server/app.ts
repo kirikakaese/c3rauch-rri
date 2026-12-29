@@ -170,6 +170,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
   api.delete('/smokes', c => {
     db.run('DELETE FROM smokes WHERE user_id = ?', c.get('user').id)
+    db.run('UPDATE badges SET smoked = 0 WHERE user_id = ?', c.get('user').id)
     return c.json(smokes(db, c.get('user'), opensAt()))
   })
 
@@ -178,6 +179,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     db.run('UPDATE users SET wrapped = ? WHERE id = ?', Number(on), id)
     if (!on) {
       db.run('DELETE FROM tally WHERE user_id = ?', id)
+      db.run('UPDATE badges SET meets = 0 WHERE user_id = ?', id)
       db.run('UPDATE users SET board = 0 WHERE id = ?', id)
     }
     return c.json(smokes(db, c.get('user'), opensAt()))
@@ -295,11 +297,15 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return c.json({ met: true })
   })
 
+  /** Mine from earlier events, the latest first. */
+  api.get('/badges', c => c.json(db.all('SELECT event, lighter, smoked, meets, met FROM badges WHERE user_id = ? ORDER BY rowid DESC', c.get('user').id)))
+
   api.get('/collection', c => c.json(collection(db, c.get('user').id)))
   /** Empties mine, and takes my lighters out of everyone else's. */
   api.delete('/collection', c => {
     const id = c.get('user').id
     db.run('DELETE FROM met WHERE user_id = ? OR other_id = ?', id, id)
+    db.run('UPDATE badges SET met = 0 WHERE user_id = ?', id)
     return c.json(collection(db, id))
   })
 
@@ -722,6 +728,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   api.delete('/admin/users/:id/drawing', c => {
     const id = c.req.param('id')
     for (const s of db.all('SELECT DISTINCT lighter FROM skins WHERE other_id = ?', id)) if (isDrawing(parseDesign(s.lighter)?.art ?? '')) db.run('DELETE FROM skins WHERE other_id = ? AND lighter = ?', id, s.lighter)
+    for (const b of db.all('SELECT event, lighter FROM badges WHERE user_id = ?', id)) if (isDrawing(parseDesign(b.lighter)?.art ?? '')) db.run("UPDATE badges SET lighter = '' WHERE user_id = ? AND event = ?", id, b.event)
     const d = parseDesign(db.get('SELECT lighter FROM users WHERE id = ?', id)?.lighter ?? '')
     if (d && isDrawing(d.art)) {
       db.run('UPDATE users SET lighter = ? WHERE id = ?', designText({ ...d, art: 'plain' }), id)
