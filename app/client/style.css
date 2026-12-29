@@ -244,7 +244,7 @@ dialog[open]{animation:rise .25s var(--ease)}
 /* Hide and seek. Each place is a window that ends where the hiding place begins. */
 .home>:is(.soon,.chips){position:relative;z-index:1}
 .visitor{overflow:hidden;pointer-events:none}
-.visitor>div{height:100%;animation:peep 6s var(--ease) both}
+.visitor>div{height:100%;animation:peep 6s .5s var(--ease) both}
 .visitor .eyes{width:100%;margin:0;pointer-events:auto}
 .visitor .skin{fill:var(--bg);stroke:var(--key);stroke-width:2px;vector-effect:non-scaling-stroke}
 .at-bar{position:fixed;z-index:1;left:1rem;bottom:calc(3.75rem + var(--bar,0px) + env(safe-area-inset-bottom));width:5.25rem;height:3.25rem;--x:0;--y:105%;--half:45%}
@@ -320,9 +320,12 @@ dialog[open]{animation:rise .25s var(--ease)}
 .eyes.peek .gaze{animation:spy 9s var(--ease) infinite}
 @keyframes prowl{0%,10%,100%{transform:translateX(-126px)}45%,60%{transform:translateX(126px)}}
 @keyframes spy{0%,6%{transform:translateX(-18px)}12%,44%{transform:translateX(18px)}47%,50%{transform:translateX(-12px)}53%,58%{transform:translateX(18px)}64%,96%{transform:translateX(-18px)}}
-/* Out for a visit. */
-.eyes .pair{transition:transform .3s var(--ease)}
-.eyes.gone .pair{transform:translateY(62px)}
+/* Out for a visit: the box goes off like an old screen, and on again afterwards. */
+.eyes.box>svg{animation:screen-on .5s var(--ease) both}
+.eyes.box.out{pointer-events:none}
+.eyes.box.out>svg{animation:screen-off .5s ease-in both}
+@keyframes screen-off{45%,55%{transform:scaleY(.07)}to{transform:scale(0,.07)}}
+@keyframes screen-on{0%{transform:scale(0,.07)}45%,50%{transform:scaleY(.07)}82%{transform:scaleY(1.12)}}
 /* Tapped: squeezed shut, then a look. */
 .eyes.poked{--up:15px;--tilt:-16deg;--pupil:.8}
 .eyes.poked .blink{animation:none}

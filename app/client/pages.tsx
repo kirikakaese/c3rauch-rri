@@ -128,11 +128,11 @@ function Peek({ visit, mood, gone }: { visit: Visit; mood: Mood; gone: () => voi
     <i class={'eyes ' + mood} onClick={() => setScared(true)}><svg viewBox="-104 -52 208 900"><path class="skin" d="M-100 900V-20L-72-48H72L100-20V900Z" /><clipPath id="head"><path d="M-98 900V-20L-71-46H71L98-20V900Z" /></clipPath><g clip-path="url(#head)"><g transform="translate(0 -4)"><Pair gap={46} /></g></g></svg></i></div></div>
 }
 
-/** The box with eyes from the 40C3 style guide, on an empty Home. A tap annoys them. `out`: gone visiting, the box is empty. */
+/** The box with eyes from the 40C3 style guide, on an empty Home. A tap annoys them. `out`: gone visiting, the box is shut. */
 function Eyes({ mood, out }: { mood: Mood; out: boolean }) {
   const [poked, setPoked] = useState(0)
   useEffect(() => { if (poked) { const id = setTimeout(() => setPoked(0), 2600); return () => clearTimeout(id) } }, [poked])
-  return <i class={'eyes ' + (out ? 'gone' : poked ? 'poked' : mood)} aria-hidden="true" onClick={() => setPoked(poked + 1)}><svg viewBox="0 0 463.9 73.2">
+  return <i class={`eyes box ${poked ? 'poked' : mood}${out ? ' out' : ''}`} aria-hidden="true" onClick={() => setPoked(poked + 1)}><svg viewBox="0 0 463.9 73.2">
     <path class="pale-fill" d="M463.9,0H0v73.2h463.9V0Z" /><svg x="8" y="8" width="447.9" height="57.2" viewBox="-224 -28.6 447.9 57.2"><path class="dark" d="M-224-29h448v58h-448z" />
       <Pair key={poked} gap={57.8} /></svg></svg></i>
 }
