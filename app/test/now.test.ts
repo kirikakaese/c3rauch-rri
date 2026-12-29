@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { barState, burnt } from '../client/now.ts'
+import { barState, burnt, eyesMood } from '../client/now.ts'
 
 const now = 1e12, MIN = 60_000
 const alert = (x: object) => ({ id: 'a', area: 'x', startsAt: now, mine: false, planned: false, myAnswer: null, answers: [], ...x })
@@ -30,4 +30,9 @@ test('the cigarette burns from the start on this phone, or as a normal check-in'
   assert.equal(burnt(null, now + 4 * MIN, now), .4)
   assert.equal(burnt(null, now + 30 * MIN, now), 1)
   assert.equal(burnt(now + 9 * MIN, now, now), 0)
+})
+
+test('the eyes: what the bar shows comes first, then who is out there unseen, then the hour', () => {
+  assert.deepEqual((['here', 'last', 'call', 'answers', 'soon', 'meet'] as const).map(b => eyesMood(b, true, 3)), ['smoke', 'smoke', 'call', 'happy', 'wait', 'wait'])
+  assert.deepEqual([eyesMood('in', true, 3), eyesMood('in', false, 1), eyesMood('in', false, 6), eyesMood('in', false, 0)], ['peek', 'sleepy', 'idle', 'idle'])
 })

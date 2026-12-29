@@ -113,5 +113,9 @@
   ] },
   { "version": "3.2.1", "title": "In 5 minutes, right in the check-in", "body": [
     "- Not outside yet? In the check-in sheet you can now pick \"Now\" or \"In 5 minutes\", everywhere you check in from, also on the map."
+  ] },
+  { "version": "3.3", "title": "The eyes are awake", "body": [
+    "- The eyes on Home now have moods: they look around, nod off at night, stare when someone calls you, get impatient, enjoy your cigarette with you and smile when someone is coming.",
+    "- Do not poke them."
   ] }
 ]

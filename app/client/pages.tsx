@@ -1,5 +1,4 @@
 import phone from './40c3/Box_BTX.svg?raw'
-import eyes from './40c3/Box_Eyes.svg?raw'
 import trojan from './40c3/Box_Trojan.svg?raw'
 import post from './40c3/Chaospost.svg?raw'
 import skyline from './40c3/Pattern0.svg?raw'
@@ -14,7 +13,7 @@ import { Blocks, EVENTS } from './event.tsx'
 import { areaName, areaWhere, date, type Key, lang, setLang, t, time, weekday, weekdayTime } from './i18n.ts'
 import { Icon } from './icons.tsx'
 import { num, Smoke, VenueMap } from './map.tsx'
-import { barState, isThere } from './now.ts'
+import { barState, isThere, eyesMood, type Mood } from './now.ts'
 import * as push from './push.ts'
 import { SuggestDialog } from './spots.tsx'
 import { Art, AreaSelect, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, Hero, Lighter, Link, NoAreas, Pass, placeOf, Qr, RoleTag, Row, Slide, Stamp, Tags, useArea, useStored } from './ui.tsx'
@@ -101,6 +100,17 @@ export function CollectionPage() {
       <p class="hint">{t('coll_more')}</p><button class="primary wide" onClick={() => go('/p/' + open.id)}>{t('coll_profile')}</button></Dialog>}</>
 }
 
+/** The box with eyes from the 40C3 style guide, redrawn in parts so that lids, pupils and the pair can move. A tap annoys them. */
+function Eyes({ mood }: { mood: Mood }) {
+  const [poked, setPoked] = useState(0)
+  useEffect(() => { if (poked) { const id = setTimeout(() => setPoked(0), 2600); return () => clearTimeout(id) } }, [poked])
+  return <i class={'eyes ' + (poked ? 'poked' : mood)} aria-hidden="true" onClick={() => setPoked(poked + 1)}><svg viewBox="0 0 463.9 73.2">
+    <path class="pale-fill" d="M463.9,0H0v73.2h463.9V0Z" /><svg x="8" y="8" width="447.9" height="57.2" viewBox="-224 -28.6 447.9 57.2"><path class="dark" d="M-224-29h448v58h-448z" />
+      <g class="pair" key={poked}>{[-1, 1].map(m => <g key={m} transform={`translate(${m * 57.8})`} style={{ '--m': m }}><g class="size"><g class="blink">
+        <path class="pale-fill" d="M0 21.5C15.3 21.5 29.4 13.2 37 0 29.4-13.3 15.3-21.5 0-21.5S-29.4-13.3-37 0C-29.4 13.2-15.3 21.5 0 21.5Z" /><g class="gaze"><circle r="14.7" /></g>
+        <g class="up"><path class="dark" d="M-55-80H55v55H-55z" /></g><g class="low"><ellipse class="dark" cy="60" rx="48" ry="34" /></g></g></g></g>)}</g></svg></svg></i>
+}
+
 type Out = { p: Person; gone: boolean }
 /** Everyone outside, standing on the ground, area by area. */
 function Street({ people, gone, came, empty }: { people: Person[]; gone: Person[]; came: Person[]; empty: ComponentChildren }) {
@@ -149,7 +159,7 @@ export function Now() {
         onChange={() => setFilters(filters.includes(o.id) ? filters.filter(f => f !== o.id) : [...filters, o.id])} /><span>{o.label}</span></label>)}
     </div>}
     <Street people={people} gone={gone} came={came} empty={<><p>{everyone.length ? t('filter_empty') : hidden ? t('home_hidden') : `${t('home_empty')} ${t(mood(hour), { n: hour })}`}</p>
-      <Art svg={eyes} cls={hour >= 1 && hour < 6 ? 'eyes sleepy' : 'eyes'} /></>} />
+      <Eyes mood={eyesMood(bar.is, hidden || everyone.length > 0, hour)} /></>} />
     <p class="hint">{t(people.length ? 'street_hint' : 'street_alone')}</p>
     {areas.length > 0 && !s.lost.some(l => l.mine) && <button class="plain wide" onClick={() => setLosing(true)}><Icon name="search" />{t('lost')}</button>}
     {losing && <LostDialog onClose={() => setLosing(false)} />}

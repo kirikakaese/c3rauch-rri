@@ -241,13 +241,67 @@ dialog[open]{animation:rise .25s var(--ease)}
 @keyframes rise{from{transform:translateY(1.5rem);opacity:0}}
 @keyframes light{from{opacity:0}}
 @keyframes cursor{50%{opacity:0}}
-.eyes g{transform-origin:0 36.6px;animation:blink 5.3s infinite}
-.eyes .lids{fill:none}
-.eyes.sleepy .lids{fill:var(--bg)}
-.eyes.sleepy g{animation-duration:3.1s}
-@keyframes blink{0%,95%,100%{transform:none}97%{transform:scaleY(.06)}}
-.eyes circle{fill:var(--bg);animation:look 9s var(--ease) infinite}
-@keyframes look{0%,55%,100%{transform:none}59%,70%{transform:translateX(-12px)}75%,88%{transform:translateX(12px)}92%{transform:none}}
+/* The eyes on an empty Home. A mood is a pose (the variables) plus what moves: the pair through the box, the pupils, the lids. */
+.eyes{--size:1;--pupil:1;--up:0px;--tilt:0deg;--low:0px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.eyes .dark,.eyes circle{fill:var(--bg)}
+.eyes .size{transform:scale(var(--size));transition:transform .25s var(--ease)}
+.eyes circle{transform:scale(var(--pupil));transition:transform .25s var(--ease)}
+.eyes .up{transform:translateY(var(--up)) rotate(calc(var(--m)*var(--tilt)));transition:transform .25s var(--ease)}
+.eyes .low{transform:translateY(var(--low));transition:transform .25s var(--ease)}
+.eyes .blink{animation:blink 4.7s infinite}
+@keyframes blink{0%,44%,48%,90%,94%,98%,100%{transform:none}46%,92%,96%{transform:scaleY(.06)}}
+/* Looks around: the pupils go first, the eyes follow. */
+.eyes.idle .pair{animation:wander 12s var(--ease) infinite}
+.eyes.idle .gaze{animation:look 12s var(--ease) infinite}
+@keyframes wander{0%,12%{transform:none}18%,34%{transform:translateX(-120px)}42%,60%{transform:translateX(125px)}68%,100%{transform:none}}
+@keyframes look{0%,8%{transform:none}11%,24%{transform:translateX(-17px)}27%,32%{transform:translate(8px,-5px)}36%,50%{transform:translateX(17px)}53%,58%{transform:translate(-10px,4px)}62%,70%{transform:translateX(-14px)}74%,82%{transform:translateY(8px)}86%,100%{transform:none}}
+/* Nods off, startles, nods off again. */
+.eyes.sleepy .blink{animation:none}
+.eyes.sleepy .up{animation:nod 7s ease-in-out infinite}
+.eyes.sleepy .pair{animation:sink 7s ease-in-out infinite}
+.eyes.sleepy .gaze{animation:startle 7s infinite}
+@keyframes nod{0%{transform:translateY(16px)}18%{transform:translateY(30px)}26%{transform:translateY(20px)}50%,74%{transform:translateY(42px)}77%,88%{transform:translateY(-4px)}to{transform:translateY(16px)}}
+@keyframes sink{0%,26%{transform:none}50%{transform:translateY(7px)}62%{transform:translateY(5px)}74%{transform:translateY(8px)}77%{transform:translateY(-4px)}80%,100%{transform:none}}
+@keyframes startle{0%,76%{transform:translateY(5px)}78%,81%{transform:translateX(-16px)}83%,87%{transform:translateX(16px)}92%,100%{transform:translateY(5px)}}
+/* Enjoys the cigarette in the bar below. */
+.eyes.smoke{--up:17px;--low:-7px}
+.eyes.smoke .blink{animation:none}
+.eyes.smoke .pair{animation:drift 6s ease-in-out infinite}
+.eyes.smoke .gaze{animation:savour 6s var(--ease) infinite}
+.eyes.smoke .up{animation:bliss 6s ease-in-out infinite}
+@keyframes drift{0%,100%{transform:translateX(-14px) rotate(-1.5deg)}50%{transform:translateX(14px) rotate(1.5deg)}}
+@keyframes savour{0%,30%{transform:translateY(9px)}45%,75%{transform:none}85%,100%{transform:translateY(9px)}}
+@keyframes bliss{0%,28%{transform:translateY(17px)}42%,66%{transform:translateY(38px)}80%,100%{transform:translateY(17px)}}
+/* Somebody calls: wide awake, from you to the bar and back. */
+.eyes.call{--size:1.24;--pupil:.62}
+.eyes.call .pair{animation:jump 1.8s infinite}
+.eyes.call .gaze{animation:alarm 1.8s var(--ease) infinite}
+@keyframes jump{0%,100%{transform:none}4%,12%,20%{transform:translate(-4px,-2px)}8%,16%,24%{transform:translate(4px,2px)}28%{transform:none}}
+@keyframes alarm{0%,36%{transform:none}46%,86%{transform:translateY(10px)}}
+/* Somebody comes: smiles and hops. */
+.eyes.happy{--low:-30px;--size:1.12;--pupil:0}
+.eyes.happy .pair{animation:hop 1.5s infinite}
+.eyes.happy .blink{animation:none}
+@keyframes hop{0%,46%,100%{transform:none}8%,34%{transform:translateY(3px) scaleY(.88)}20%{transform:translateY(-6px)}26%{transform:translateY(-6px) rotate(2deg)}}
+/* Waits, and lets you know. */
+.eyes.wait{--up:15px}
+.eyes.wait .gaze{animation:roll 6.5s linear infinite}
+.eyes.wait .pair{animation:sigh 6.5s ease-in-out infinite}
+@keyframes roll{0%,24%{transform:translateX(16px)}30%,48%{transform:translateX(-16px)}52%{transform:translate(-13px,-5px)}56%{transform:translate(0,-8px)}60%{transform:translate(13px,-5px)}64%{transform:translate(16px,2px)}68%{transform:translate(0,9px)}74%,94%{transform:none}100%{transform:translateX(16px)}}
+@keyframes sigh{0%,74%,100%{transform:none}84%{transform:translateY(4px)}}
+/* Somebody is out there, but who? */
+.eyes.peek{--up:18px;--low:-9px}
+.eyes.peek .pair{animation:prowl 9s ease-in-out infinite}
+.eyes.peek .gaze{animation:spy 9s var(--ease) infinite}
+@keyframes prowl{0%,10%,100%{transform:translateX(-126px)}45%,60%{transform:translateX(126px)}}
+@keyframes spy{0%,6%{transform:translateX(-18px)}12%,44%{transform:translateX(18px)}47%,50%{transform:translateX(-12px)}53%,58%{transform:translateX(18px)}64%,96%{transform:translateX(-18px)}}
+/* Tapped: squeezed shut, then a look. */
+.eyes.poked{--up:15px;--tilt:-16deg;--pupil:.8}
+.eyes.poked .blink{animation:none}
+.eyes.poked .size{animation:squeeze .7s}
+.eyes.poked .pair{animation:shake .5s .7s}
+@keyframes squeeze{0%,70%{transform:scale(1.1,.09)}}
+@keyframes shake{25%,75%{transform:translateX(-7px)}50%,100%{transform:translateX(7px)}}
 .sheet{background:linear-gradient(color-mix(in srgb,var(--key) 20%,var(--bg)),var(--bg) 16rem);border:2px solid var(--key);border-bottom:0;padding:0 1rem calc(1.5rem + env(safe-area-inset-bottom));display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
 .sheet header{display:flex;justify-content:space-between;align-items:center;margin:0 -1rem;padding-left:1rem;background:var(--key);color:var(--bg)}
 .sheet header .round{color:inherit}
@@ -387,10 +441,10 @@ details form{margin-top:1rem}
 .head{display:flex;justify-content:space-between;align-items:end;gap:1rem;margin-bottom:1rem}
 .head h1{margin:0}
 .head i{width:6rem;flex:none;color:var(--key)}
-.head svg,.eyes svg,.skyline svg,.post svg{display:block;width:100%}
+.head svg,.eyes>svg,.skyline svg,.post svg{display:block;width:100%}
 
 /* Now: the evening outside. */
-.eyes{display:block;width:9rem;margin-bottom:1rem}
+.eyes{display:block;width:15rem;max-width:100%;margin-bottom:1rem}
 
 /* Home: a street at night. People stand on the ground, area by area. */
 .home{display:flex;flex-direction:column;margin:calc(-1.25rem - env(safe-area-inset-top)) -1rem 0;padding:calc(1.25rem + env(safe-area-inset-top)) 1rem 1rem;min-height:calc(100dvh - 3.75rem - var(--bar,0px) - env(safe-area-inset-bottom));background:linear-gradient(var(--bg),#0b2a12 70%)}

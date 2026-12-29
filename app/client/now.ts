@@ -21,5 +21,11 @@ export function barState(s: Seen, now: number): Bar {
   return { is: s.people.some(p => p.kind === 'here' && p.expiresAt > now) ? 'out' : 'in' }
 }
 
+export type Mood = 'smoke' | 'call' | 'happy' | 'wait' | 'peek' | 'sleepy' | 'idle'
+/** How the eyes on an empty Home look. `unseen`: somebody is out there, but not shown. */
+export const eyesMood = (is: Bar['is'], unseen: boolean, hour: number): Mood =>
+  is === 'here' || is === 'last' ? 'smoke' : is === 'call' ? 'call' : is === 'answers' ? 'happy' : is === 'soon' || is === 'meet' ? 'wait'
+    : unseen ? 'peek' : hour >= 1 && hour < 6 ? 'sleepy' : 'idle'
+
 /** How much of the cigarette is left, from 0 to 1. Without a start on this phone, a normal check-in counts. */
 export const burnt = (since: number | null, until: number, now: number) => Math.min(1, Math.max(0, (until - now) / Math.max(until - (since ?? until - 10 * MIN), MIN)))
