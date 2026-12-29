@@ -108,12 +108,7 @@
     "- Signing in and signing up works more fairly when many people share one network.",
     "- If someone enters your password with a wrong 2FA code, you get a notice."
   ] },
-  { "version": "3.2", "title": "Wrapped, for all of us", "body": [
-    "Wait for tomorrow... The Wrapped opens on 30 December at 18:00.",
-    "",
-    "- The Wrapped now has two tabs: yours and everyone's. See how many people were in, all cigarettes per day, the top 3 smoking spots, how often we clinked, and every meetup.",
-    "- New look: big coloured scenes, with your lighter and the ones you clinked with on the street.",
-    "- There is a picture to share for everyone together too.",
-    "- Only sums, never names, and only from 5 people up and rounded. If you turned on \"Count my check-ins\", yours count towards the sum. You can turn it off any time in Stats."
+  { "version": "3.2", "title": "Wait for tomorrow...", "body": [
+    "Your Wrapped opens on 30 December at 18:00."
   ] }
 ]
