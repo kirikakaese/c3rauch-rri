@@ -218,10 +218,9 @@ export function state(db: Db, me: Row, shared: ReturnType<typeof common>): State
   // shortcut: at most 300 people per viewer, add paging if one venue ever has more checked in.
   const people: Person[] = db.all(
     `SELECT ${FIELDS}, c.area, c.kind, c.expires_at,
-       EXISTS (SELECT 1 FROM pings WHERE checkin_id = c.id AND from_id = ?) AS pinged,
-       EXISTS (SELECT 1 FROM clinks WHERE checkin_id = c.id AND from_id = ?) AS clinked
+       EXISTS (SELECT 1 FROM pings WHERE checkin_id = c.id AND from_id = ?) AS pinged
      ${VISIBLE} ORDER BY c.area = ? DESC, c.expires_at DESC LIMIT 300`,
-    v, v, v, v, now, v, v, own?.area ?? '',
+    v, v, v, now, v, v, own?.area ?? '',
   ).map(r => ({ ...profile(r, f), area: r.area, kind: r.kind, expiresAt: r.expires_at, pinged: !!r.pinged }))
   people.sort((a, b) => score(b) - score(a) || a.handle.localeCompare(b.handle))
 

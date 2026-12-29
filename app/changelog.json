@@ -64,5 +64,9 @@
     "- When it works, you collect each other's lighters automatically. Nothing to turn on any more.",
     "- New lighter design? Clink again right away and it goes in the folder.",
     "- You can delete your collection any time. Your lighters then disappear from everyone else's too."
+  ] },
+  { "version": "2.6.1", "title": "Meetups on Home", "body": [
+    "- Open meetups now also show up on Home while you are checked in, above the people.",
+    "- Your own meetup is on Home too, with everyone who is coming."
   ] }
 ]

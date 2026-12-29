@@ -564,6 +564,18 @@ try {
   await c.shot('nearby')
   await c.tap('Komme')
   await c.page.getByText('Eine Person kommt mit').waitFor()
+  // Still there while C is checked in, and A sees their own meetup on Home, without the button to cancel it.
+  await c.tap('Einchecken')
+  await c.slide('Schieben zum Einchecken')
+  await c.page.getByText('Schieben zum Auschecken').waitFor()
+  await c.page.getByText('Treffen in deiner Nähe').waitFor()
+  await c.shot('nearby-checked-in')
+  await c.slide('Schieben zum Auschecken')
+  await c.tap('Nicht zählen')
+  await a.nav('Home')
+  await a.page.getByText('Dein Treffen').waitFor()
+  assert.equal(await a.page.getByRole('button', { name: 'Absagen' }).count(), 0)
+  await a.shot('home-my-meetup')
   for (const x of [a, c]) {
     await x.nav('Statistik')
     await x.page.getByLabel('Rangliste', { exact: true }).check()

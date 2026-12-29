@@ -51,7 +51,7 @@ function MyStatus() {
 
 /** Whoever is there, or on the way there, when it starts has already answered. */
 export const isThere = (a: Alert, c: State['checkin'], now: number) => !!c && c.area === a.area && c.expiresAt > now && c.expiresAt > a.startsAt
-function AlertCard({ a }: { a: Alert }) {
+function AlertCard({ a, home }: { a: Alert; /** My own is only cancelled on the Alert tab. */ home?: boolean }) {
   const { checkin: c } = useState$(), { run } = useUi(), now = useNow()
   const coming = a.answers.filter(x => x.answer === 'coming').map(x => x.handle)
   const when = a.planned ? weekdayTime(a.startsAt) : a.startsAt > now ? t('starts_in', { n: minutesLeft(a.startsAt, now) }) : t('starts_now')
@@ -59,21 +59,24 @@ function AlertCard({ a }: { a: Alert }) {
     <button class="person" onClick={() => go('/p/' + a.sender.id)}><Lighter of={a.sender} lit />
       <span><b>{a.planned && a.mine ? t('plan_mine') : t(a.planned ? 'plan_says' : 'alert_says', { who: a.sender.handle })}</b><small>{[a.groupName, placeOf(a.area), when, a.open && a.groupName && t('plan_open')].filter(Boolean).join(', ')}</small></span></button>
     {a.planned && <p class="hint">{coming.length ? t('plan_coming', { who: coming.join(', ') }) : a.coming ? t(a.coming === 1 ? 'one_coming' : 'n_coming', { n: a.coming }) : t('alert_waiting')}</p>}
-    {a.mine ? <button class="wide danger" onClick={() => confirm(t('plan_cancel_confirm')) && void run(() => api('DELETE', '/plans/' + a.id))}>{t('plan_cancel')}</button>
+    {a.mine ? !home && <button class="wide danger" onClick={() => confirm(t('plan_cancel_confirm')) && void run(() => api('DELETE', '/plans/' + a.id))}>{t('plan_cancel')}</button>
     : isThere(a, c, now) ? <p><b>{t(c!.kind === 'here' ? 'already_here' : 'already_soon')}</b></p>
     : <div class={a.planned ? 'two' : 'three'}>{ANSWERS.filter(x => !a.planned || x !== 'later').map(x => <button class={a.myAnswer === x ? 'primary' : ''} aria-pressed={a.myAnswer === x}
       onClick={() => run(() => api('PUT', `/alerts/${a.id}/answer`, { answer: x satisfies Answer }))}>{t(a.planned && x === 'no' ? 'a_cant' : `a_${x}` as Key)}</button>)}</div>}
   </article>
 }
 
-/** Open meetups, the closest area first. Distance is measured on the phone from the area picked last. */
+/** Open meetups: the ones I join, then the closest area first, then what I said no to. Distance is measured on the phone from the area picked last. */
 function Nearby() {
-  const { nearby, checkin } = useState$(), [last] = useArea()
+  const { nearby, checkin } = useState$(), [last] = useArea(), [all, setAll] = useState(false)
   const from = areaBySlug(checkin?.area ?? last)
   if (!nearby.length || !from) return null
   const far = (a: Alert) => { const to = areaBySlug(a.area); return to ? Math.hypot(to.x - from.x, to.y - from.y) : Infinity }
+  const rank = (a: Alert) => a.myAnswer === 'coming' ? 0 : a.myAnswer === 'no' ? 2 : 1
+  const sorted = [...nearby].sort((a, b) => rank(a) - rank(b) || far(a) - far(b) || a.startsAt - b.startsAt)
   return <section aria-live="polite"><h2>{t('nearby')}</h2><p class="hint">{t('nearby_hint', { area: areaName(from) })}</p>
-    {[...nearby].sort((a, b) => far(a) - far(b) || a.startsAt - b.startsAt).map(a => <AlertCard key={a.id} a={a} />)}</section>
+    {sorted.slice(0, all ? undefined : 2).map(a => <AlertCard key={a.id} a={a} />)}
+    {!all && sorted.length > 2 && <button class="wide" onClick={() => setAll(true)}>{t('nearby_all', { n: sorted.length })}</button>}</section>
 }
 
 const statusOf = (p: Person, now: number) => p.kind === 'soon' ? t('soon') : t('minutes_left', { n: minutesLeft(p.expiresAt, now) })
@@ -157,8 +160,9 @@ export function Now() {
     <div aria-live="polite">
       {s.lost.map(l => <LostCard key={l.id} l={l} />)}
       {s.pings.map(p => <button class="card person" onClick={() => go('/p/' + p.id)}><Lighter of={p} /><span><b>{t('comes', { who: p.handle })}</b></span></button>)}
-      {s.alerts.filter(a => !a.mine && a.myAnswer !== 'no').map(a => <AlertCard key={a.id} a={a} />)}
+      {s.alerts.filter(a => a.mine ? a.planned : a.myAnswer !== 'no').map(a => <AlertCard key={a.id} a={a} home />)}
     </div>
+    <Nearby />
     {everyone.length > 0 && <div class="chips scroll" role="group" aria-label={t('filters')}>
       <label class="pick"><input type="checkbox" checked={!filters.length} onChange={() => setFilters([])} /><span>{t('all')}</span></label>
       {options.map(o => <label class="pick" key={o.id}><input type="checkbox" checked={filters.includes(o.id)}
@@ -170,7 +174,6 @@ export function Now() {
       {gone.map(p => <li key={'gone-' + p.id} class="left" aria-hidden="true"><div class="tile"><Lighter of={p} fuel={0} /><b>{p.handle}</b></div>
         <svg class="puff" viewBox="-30 -50 60 60"><Smoke n={5} /></svg></li>)}</ul>
       : <p class="empty"><Art svg={eyes} cls={hour >= 1 && hour < 6 ? 'eyes sleepy' : 'eyes'} />{everyone.length ? t('filter_empty') : hidden ? t('home_hidden') : `${t('home_empty')} ${t(mood(hour), { n: hour })}`}</p>}
-    {(!s.checkin || s.checkin.expiresAt <= now) && <Nearby />}
     {areas.length > 0 && !s.lost.some(l => l.mine) && <button class="plain wide" onClick={() => setLosing(true)}><Icon name="search" />{t('lost')}</button>}
     <Art svg={skyline} cls="skyline" />
     {losing && <LostDialog onClose={() => setLosing(false)} />}
