@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS clinks (
   from_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY (checkin_id, from_id)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS clinks_from ON clinks(from_id);
--- The lighter collection: both have it turned on, one row for each side. No time, on purpose.
+-- The lighter collection: both clinked at the same moment, one row for each side. No time, on purpose.
 CREATE TABLE IF NOT EXISTS met (
   user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
   other_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY (user_id, other_id)
@@ -129,7 +129,6 @@ export function openDb(path: string) {
   // Only on posts about an update. Those are shown large once.
   add('notices', 'version', "TEXT NOT NULL DEFAULT ''")
   add('users', 'board', 'INTEGER NOT NULL DEFAULT 0')
-  add('users', 'collect', 'INTEGER NOT NULL DEFAULT 0')
   // 0 = alert, 1 = meetup still to be announced shortly before, 2 = announced, 3 = started and counted.
   add('alerts', 'planned', 'INTEGER NOT NULL DEFAULT 0')
   // Everyone may see and join the meetup, not only the group.

@@ -254,12 +254,17 @@ dialog[open]{animation:rise .25s var(--ease)}
 .puff .smoke rect:nth-child(2n){animation-delay:.1s}
 @keyframes smoke{from{transform:translate(0,-4px) scale(.6);opacity:0}20%{opacity:.95}to{transform:translate(var(--x),-36px) scale(1.7);opacity:0}}
 .clink{position:relative;display:flex;justify-content:center;gap:2.5rem;padding:3.5rem 0 1rem;overflow:hidden;border:2px solid var(--key)}
-.clink .lighter{height:12rem;transform-origin:50% 100%;transform:translateX(calc(var(--s)*.5rem)) rotate(calc(var(--s)*-9deg));animation:meet 1.6s .35s both;--s:-1}
+.clink .lighter{height:12rem;transform-origin:50% 100%;transform:translateX(calc(var(--s)*2rem));transition:transform .2s var(--ease),opacity .3s;--s:-1}
+.clink:not(.there,.hit) .lighter+.lighter{opacity:.2}
+.clink.tap .lighter:first-child{transform:translateX(-1rem) rotate(8deg)}
+.clink.hit .lighter{animation:meet 1.6s both}
+.big{min-height:4.5rem;font-size:2rem}
 .clink .lighter+.lighter{--s:1}
-.clink i{position:absolute;left:50%;top:1rem;width:4.5rem;margin-left:-2.25rem;color:var(--hot);opacity:0;animation:flash .45s 1.07s steps(6),flash .55s 1.55s steps(6)}
+.clink i{position:absolute;left:50%;top:1rem;width:4.5rem;margin-left:-2.25rem;color:var(--hot);opacity:0}
+.clink.hit i{animation:flash .45s .72s steps(6),flash .55s 1.2s steps(6)}
 .clink i svg{display:block;width:100%}
 /* In, swing back, clink, bounce, clink again. The flashes above sit on the two hits, 45% and 75%. */
-@keyframes meet{from{transform:translateX(calc(var(--s)*12rem)) rotate(0)}30%{transform:translateX(calc(var(--s)*2rem)) rotate(calc(var(--s)*14deg));animation-timing-function:ease-in}45%{transform:translateX(calc(var(--s)*-.75rem)) rotate(calc(var(--s)*-13deg))}58%{transform:translateX(calc(var(--s)*1.5rem)) rotate(calc(var(--s)*6deg));animation-timing-function:ease-in}75%{transform:translateX(calc(var(--s)*-.75rem)) rotate(calc(var(--s)*-13deg))}to{transform:translateX(calc(var(--s)*.5rem)) rotate(calc(var(--s)*-9deg))}}
+@keyframes meet{from{transform:translateX(calc(var(--s)*2rem))}30%{transform:translateX(calc(var(--s)*2rem)) rotate(calc(var(--s)*14deg));animation-timing-function:ease-in}45%{transform:translateX(calc(var(--s)*-.75rem)) rotate(calc(var(--s)*-13deg))}58%{transform:translateX(calc(var(--s)*1.5rem)) rotate(calc(var(--s)*6deg));animation-timing-function:ease-in}75%{transform:translateX(calc(var(--s)*-.75rem)) rotate(calc(var(--s)*-13deg))}to{transform:translateX(calc(var(--s)*-.5rem)) rotate(calc(var(--s)*-11deg))}}
 @keyframes flash{from{transform:scale(.8);opacity:1}40%{transform:scale(1.3);opacity:1}to{transform:scale(1.6);opacity:0}}
 @keyframes rise{from{transform:translateY(1.5rem);opacity:0}}
 @keyframes light{from{opacity:0}}

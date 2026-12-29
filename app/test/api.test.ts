@@ -234,7 +234,7 @@ test('"Coming!" once per check-in, and it survives arriving', async () => {
   assert.equal((await b.state()).people[0]!.pinged, true)
 })
 
-test('"Got a light?" needs both at the same spot, counts once, and ends with the check-in', async () => {
+test('"Got a light?" needs both at the same spot, sends one message, and ends with the check-in', async () => {
   const { user, here, pushed, db } = setup(), [a, b, c] = ['a1', 'b1', 'c1'].map(user) as [ReturnType<typeof user>, ReturnType<typeof user>, ReturnType<typeof user>]
   const clink = (from: typeof a, to: typeof a) => from.do('POST', '/clink', { userId: to.id }).then(r => r.status)
   await here(a)
@@ -250,10 +250,16 @@ test('"Got a light?" needs both at the same spot, counts once, and ends with the
   assert.equal(await clink(b, a), 200)
   assert.deepEqual(pushed, [[a.id]])
   assert.deepEqual((await a.state()).clinks.map(p => p.handle), ['b1'])
-  assert.equal((await b.state()).people.find(p => p.id === a.id)!.clinked, true)
-  assert.equal((await a.state()).people.find(p => p.id === b.id)!.clinked, false)
+  assert.equal((await b.do('DELETE', '/clink/' + a.id)).status, 200)
+  assert.deepEqual((await a.state()).clinks, [], 'closed the screen')
+  await clink(b, a)
+  assert.equal((await a.state()).clinks.length, 1)
+  await clink(a, b)
+  assert.equal(pushed.length, 1, 'b is already waiting')
+  assert.equal(await clink(c, a), 200)
+  assert.equal(await clink(a, c), 200, 'c asked, so a may answer')
   await a.do('POST', '/blocks', { userId: b.id })
-  assert.equal(db.get('SELECT count(*) n FROM clinks')!.n, 0)
+  assert.equal(db.get('SELECT count(*) n FROM clinks')!.n, 2, 'only those with c')
   assert.equal(await clink(b, a), 404, 'blocked')
 })
 
@@ -780,21 +786,25 @@ test('changelog.json: posted once, not over a post by hand, not back after delet
   assert.deepEqual(versions(), [])
 })
 
-test('lighter collection: only when both take part, gone from both sides when one stops or blocks', async () => {
+const together = (a: { id: string; do: any }, b: { id: string; do: any }) =>
+  Promise.all([[a, b], [b, a]].map(([x, y]) => x!.do('POST', '/clink/hit', { userId: y!.id }).then((r: any) => r.body.met)))
+
+test('clinking: collected on both sides only when both tap at once, gone when one deletes or blocks', async () => {
   const { user, here } = setup(), a = user('a1'), b = user('b1'), c = user('c1')
   for (const u of [a, b, c]) await here(u)
-  const met = async (u: typeof a) => (await u.do('GET', '/collection')).body as { on: boolean; total: number; met: { handle: string }[] }
-  await a.do('PUT', '/me/collect', { on: true })
-  assert.deepEqual((await a.do('POST', '/clink', { userId: b.id })).body, { met: false }, 'b did not opt in')
+  const met = async (u: typeof a) => (await u.do('GET', '/collection')).body as { total: number; met: { handle: string }[] }
+  const alone = await Promise.all([a.do('POST', '/clink/hit', { userId: b.id }), b.do('POST', '/clink/hit', { userId: c.id })])
+  assert.deepEqual(alone.map(r => r.body), [{ met: false }, { met: false }], 'not each other')
   assert.deepEqual((await met(a)).met, [])
-  for (const u of [b, c]) await u.do('PUT', '/me/collect', { on: true })
-  for (const u of [b, c]) assert.deepEqual((await a.do('POST', '/clink', { userId: u.id })).body, { met: true })
+  assert.equal((await a.do('POST', '/clink/hit', { userId: a.id })).status, 404, 'not myself')
+  assert.deepEqual(await together(a, b), [true, true])
+  assert.deepEqual(await together(c, a), [true, true])
   assert.deepEqual((await met(a)).met.map(p => p.handle).sort(), ['b1', 'c1'])
   assert.equal((await met(a)).total, 2)
-  assert.equal((await b.state()).clinks[0]!.met, true)
   await b.do('DELETE', '/checkin')
+  assert.equal((await a.do('POST', '/clink/hit', { userId: b.id })).status, 404, 'left')
   assert.equal((await a.do('GET', '/people/' + b.id)).status, 200, 'opens from the collection')
-  await b.do('PUT', '/me/collect', { on: false })
+  await b.do('DELETE', '/collection')
   assert.deepEqual((await met(a)).met.map(p => p.handle), ['c1'])
   assert.equal((await a.do('GET', '/people/' + b.id)).status, 404)
   await c.do('POST', '/blocks', { userId: a.id })
@@ -876,8 +886,8 @@ test('closing the event: only by the admin, ends everything that runs, opens the
 
 test('collection folders: every design once, on both sides, and a removed drawing goes from them too', async () => {
   const { user, here, db } = setup(['boss']), a = user('a1'), b = user('b1'), boss = user('boss')
-  for (const u of [a, b]) { await here(u); await u.do('PUT', '/me/collect', { on: true }) }
-  const clink = () => a.do('POST', '/clink', { userId: b.id })
+  for (const u of [a, b]) await here(u)
+  const clink = () => together(a, b)
   const skins = async (u: typeof a) => (await u.do('GET', '/collection')).body.met[0].skins as string[]
   const wear = (art: string) => b.do('PUT', '/me/lighter', { lighter: designText({ ...lighterFor('b1'), art }) })
   await clink(); await clink()
@@ -892,6 +902,6 @@ test('collection folders: every design once, on both sides, and a removed drawin
   db.run('DELETE FROM skins')
   assert.equal((await skins(a)).length, 1, 'people met before there were folders')
   await clink()
-  await b.do('PUT', '/me/collect', { on: false })
+  await b.do('DELETE', '/collection')
   assert.equal(db.get('SELECT count(*) n FROM skins')!.n, 0)
 })

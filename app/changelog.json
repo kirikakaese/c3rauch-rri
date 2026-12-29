@@ -57,5 +57,12 @@
     "- Start collecting right when you clink, no need to look for it under Me. Both of you have to take part.",
     "- 2FA is now optional. A password is enough to sign up.",
     "- Already using 2FA? It stays on. You can turn it off under Me, Sign-in and security."
+  ] },
+  { "version": "2.6", "title": "Three, two, one, clink", "body": [
+    "- Clinking is now something you do together: the clink screen opens on both phones, and you both tap at the same time.",
+    "- Too early? Count to three and try again.",
+    "- When it works, you collect each other's lighters automatically. Nothing to turn on any more.",
+    "- New lighter design? Clink again right away and it goes in the folder.",
+    "- You can delete your collection any time. Your lighters then disappear from everyone else's too."
   ] }
 ]

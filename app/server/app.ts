@@ -239,37 +239,65 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
 
   // "Got a light?": only for two people who are both at the same spot right now, once per check-in.
+  // Clinking lighters: both have the screen open, then both tap within a moment of each other.
+  const TOGETHER = 1500
+  /** The other one's check-in, if both stand at the same spot and I may know: because I see them, or because they asked me. */
+  const beside = (me: string, to: string, now = Date.now()) => {
+    const there = db.get(`SELECT b.id, a.id AS mine FROM checkins a JOIN checkins b ON a.area = b.area AND a.kind = 'here' AND b.kind = 'here'
+      WHERE a.user_id = ? AND a.expires_at > ? AND b.user_id = ? AND b.expires_at > ? AND a.user_id <> b.user_id
+      AND (b.id = ? OR EXISTS (SELECT 1 FROM clinks WHERE checkin_id = a.id AND from_id = b.user_id))`, me, now, to, now, visibleCheckin(db, me, to)?.id ?? '')
+    if (!there) throw new Fail(404, 'gone')
+    return there
+  }
+  /** My clink screen is open: theirs opens too. */
   api.post('/clink', async c => {
     const u = c.get('user'), to = text((await body(c)).userId, 36), now = Date.now()
     limit('clink:' + u.id, 30, 10)
-    const target = visibleCheckin(db, u.id, to)
-    const spot = target && db.get(`SELECT b.area FROM checkins a JOIN checkins b ON a.area = b.area AND a.kind = 'here' AND b.kind = 'here'
-      WHERE a.user_id = ? AND a.expires_at > ? AND b.id = ?`, u.id, now, target.id)
-    if (!spot) throw new Fail(404, 'gone')
-    if (db.run('INSERT INTO clinks VALUES (?,?,?) ON CONFLICT DO NOTHING', target.id, u.id, now)) {
-      notify(u.id, [to], r => ({
-        title: r.lang === 'en' ? `${u.handle}: Got a light?` : `${u.handle}: Feuer?`,
-        body: r.lang === 'en' ? 'Is standing right where you are.' : 'Steht genau da, wo du bist.', url: '/app/', tag: 'clink-' + target.id,
-      }))
+    const target = beside(u.id, to), asked = db.get('SELECT 1 FROM clinks WHERE checkin_id = ? AND from_id = ? AND created_at > 0', target.mine, to)
+    // One message per check-in, and none to someone who is already waiting.
+    const first = !db.get('SELECT 1 FROM clinks WHERE checkin_id = ? AND from_id = ?', target.id, u.id)
+    db.run('INSERT INTO clinks VALUES (?,?,?) ON CONFLICT DO UPDATE SET created_at = excluded.created_at', target.id, u.id, now)
+    if (first && !asked) notify(u.id, [to], r => ({
+      title: r.lang === 'en' ? `${u.handle}: Got a light?` : `${u.handle}: Feuer?`,
+      body: r.lang === 'en' ? 'Is standing right where you are. Open Kippr and clink.' : 'Steht genau da, wo du bist. Öffne Kippr und stoß an.', url: '/app/', tag: 'clink-' + target.id,
+    }))
+    return ok(c)
+  })
+  /** The screen is closed again. The row stays, so that opening it again sends no second message. */
+  api.delete('/clink/:id', c => {
+    db.run('UPDATE clinks SET created_at = 0 WHERE from_id = ? AND checkin_id IN (SELECT id FROM checkins WHERE user_id = ?)', c.get('user').id, c.req.param('id'))
+    return ok(c)
+  })
+  const taps = new Map<string, (met: boolean) => void>()
+  /** A tap waits for the other one, so both phones get the answer in the same moment. */
+  api.post('/clink/hit', async c => {
+    const u = c.get('user'), to = text((await body(c)).userId, 36), key = `${u.id} ${to}`
+    limit('hit:' + u.id, 60, 10)
+    beside(u.id, to)
+    const other = taps.get(`${to} ${u.id}`)
+    if (!other) {
+      taps.get(key)?.(false)
+      return c.json({ met: await new Promise<boolean>(resolve => {
+        const done = (met: boolean) => { clearTimeout(timer); taps.delete(key); resolve(met) }
+        const timer = setTimeout(done, TOGETHER, false)
+        taps.set(key, done)
+      }) })
     }
-    const met = !!db.get('SELECT 1 FROM users a JOIN users b ON a.collect = 1 AND b.collect = 1 WHERE a.id = ? AND b.id = ?', u.id, to)
-    if (met) db.tx(() => {
-      // As it looks right now: their folder keeps every design we clinked with.
-      const skin = (r: Row) => designText(parseDesign(r.lighter) ?? lighterFor(r.handle))
+    db.tx(() => {
+      // As they look right now: a folder keeps every design we clinked with.
+      const skin = (id: string) => { const r = db.get('SELECT handle, lighter FROM users WHERE id = ?', id)!; return designText(parseDesign(r.lighter) ?? lighterFor(r.handle)) }
       db.run('INSERT OR IGNORE INTO met VALUES (?,?),(?,?)', u.id, to, to, u.id)
-      db.run('INSERT OR IGNORE INTO skins VALUES (?,?,?),(?,?,?)', u.id, to, skin(db.get('SELECT handle, lighter FROM users WHERE id = ?', to)!), to, u.id, skin(u))
+      db.run('INSERT OR IGNORE INTO skins VALUES (?,?,?),(?,?,?)', u.id, to, skin(to), to, u.id, skin(u.id))
     })
-    changed()
-    return c.json({ met })
+    other(true)
+    return c.json({ met: true })
   })
 
-  // The lighter collection. Both have to take part, so nobody ends up in one without knowing.
   api.get('/collection', c => c.json(collection(db, c.get('user').id)))
-  api.put('/me/collect', async c => {
-    const on = oneOf((await body(c)).on, [true, false]), id = c.get('user').id
-    db.run('UPDATE users SET collect = ? WHERE id = ?', Number(on), id)
-    if (!on) db.run('DELETE FROM met WHERE user_id = ? OR other_id = ?', id, id)
-    changed()
+  /** Empties mine, and takes my lighters out of everyone else's. */
+  api.delete('/collection', c => {
+    const id = c.get('user').id
+    db.run('DELETE FROM met WHERE user_id = ? OR other_id = ?', id, id)
     return c.json(collection(db, id))
   })
 

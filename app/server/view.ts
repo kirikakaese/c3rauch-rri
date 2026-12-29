@@ -170,8 +170,8 @@ export function collection(db: Db, id: string): Collection {
   const met = db.all(`SELECT ${FIELDS} FROM met m JOIN users u ON u.id = m.other_id WHERE ${REACHABLE} AND m.user_id = ? ORDER BY m.rowid DESC`, id, id, id)
     .map(r => ({ ...profile(r, false), skins: db.all('SELECT lighter FROM skins WHERE user_id = ? AND other_id = ? ORDER BY rowid DESC', id, r.id).map(s => s.lighter as string) }))
     .map(p => p.skins.length ? p : { ...p, skins: [p.lighter] }) // met before designs were kept
-  return { on: !!db.get('SELECT 1 FROM users WHERE id = ? AND collect = 1', id), met,
-    total: Math.max(met.length, db.get('SELECT count(*) n FROM users WHERE collect = 1 AND suspended = 0 AND id <> ?', id)!.n) }
+  return { met,
+    total: Math.max(met.length, db.get('SELECT count(*) n FROM users WHERE suspended = 0 AND id <> ?', id)!.n) }
 }
 
 /** Totals for the daily bulletin. Nothing in it comes from fewer than 3 people. */
@@ -222,7 +222,7 @@ export function state(db: Db, me: Row, shared: ReturnType<typeof common>): State
        EXISTS (SELECT 1 FROM clinks WHERE checkin_id = c.id AND from_id = ?) AS clinked
      ${VISIBLE} ORDER BY c.area = ? DESC, c.expires_at DESC LIMIT 300`,
     v, v, v, v, now, v, v, own?.area ?? '',
-  ).map(r => ({ ...profile(r, f), area: r.area, kind: r.kind, expiresAt: r.expires_at, pinged: !!r.pinged, clinked: !!r.clinked }))
+  ).map(r => ({ ...profile(r, f), area: r.area, kind: r.kind, expiresAt: r.expires_at, pinged: !!r.pinged }))
   people.sort((a, b) => score(b) - score(a) || a.handle.localeCompare(b.handle))
 
   const toAlert = (r: Row, member: boolean): Alert => {
@@ -273,8 +273,8 @@ export function state(db: Db, me: Row, shared: ReturnType<typeof common>): State
       return { id: l.lost_id, area: l.area, mine, who: u ? profile(u, f) : null }
     }),
     clinks: own ? db.all(
-      `SELECT ${FIELDS}, p.created_at AS at, EXISTS (SELECT 1 FROM met WHERE user_id = ? AND other_id = u.id) AS met FROM clinks p JOIN users u ON u.id = p.from_id WHERE ${REACHABLE} AND p.checkin_id = ? AND p.created_at > ? ORDER BY p.created_at`,
-      v, v, v, own.id, now - CLINK_SHOWN).map(r => ({ ...profile(r, f), at: r.at, met: !!r.met })) : [],
+      `SELECT ${FIELDS}, p.created_at AS at FROM clinks p JOIN users u ON u.id = p.from_id WHERE ${REACHABLE} AND p.checkin_id = ? AND p.created_at > ? ORDER BY p.created_at`,
+      v, v, own.id, now - CLINK_SHOWN).map(r => ({ ...profile(r, f), at: r.at })) : [],
     groups: db.all(
       `SELECT g.id, g.name, m.muted, g.owner_id FROM groups g JOIN group_members m ON m.group_id = g.id
        WHERE m.user_id = ? ORDER BY m.joined_at`, v,
@@ -284,7 +284,7 @@ export function state(db: Db, me: Row, shared: ReturnType<typeof common>): State
 
 export const toMe = (u: Row): Me => ({
   ...profile(u, true), lang: u.lang, quietUntil: u.quiet_until, lastVisibility: u.last_visibility,
-  hasPassword: u.password_hash !== null, hasTotp: u.totp_secret !== null, collect: !!u.collect,
+  hasPassword: u.password_hash !== null, hasTotp: u.totp_secret !== null,
 })
 
 /** All totals, as the moderators see them. Counts only: no names, and the cigarettes follow the same rule of 3 as everywhere. */

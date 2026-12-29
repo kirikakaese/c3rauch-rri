@@ -357,17 +357,7 @@ try {
   assert.equal(await b.page.getByRole('dialog').count(), 0)
   await a.page.getByText('Niemand Sichtbares draußen').waitFor()
 
-  // One collects from here on, the other joins while clinking.
-  for (const [x, me, row, on, empty] of [[b, 'Me', 'Lighter collection', 'Start collecting', 'Still empty']]) {
-    await x.nav(me)
-    await x.page.getByRole('link', { name: new RegExp('^' + row) }).click()
-    if (x === b) { await x.page.getByRole('button', { name: on }).waitFor(); await x.shot('collection-off') }
-    await x.tap(on)
-    await x.page.getByText(empty).waitFor()
-    await x.nav('Home')
-  }
-
-  // Both at the same spot: "Got a light?" shows up on both phones, once.
+  // Both at the same spot: "Got a light?" opens on both phones, and only tapping together counts.
   await a.tap('Einchecken')
   await a.slide('Schieben zum Einchecken')
   await b.tap('Check in')
@@ -377,18 +367,23 @@ try {
   await b.shot('already-here')
   await b.page.locator('.tile', { hasText: 'kippe' }).click()
   await b.tap('Got a light?')
-  await b.page.getByText('You clink lighters with kippe.').waitFor()
-  await b.page.getByText('kippe is not collecting yet.').waitFor()
-  await a.page.getByText('ash_ley steht bei dir').waitFor()
-  await a.shot('clink')
-  await a.tap('Zurück anstoßen und sammeln')
+  await b.page.getByText(/^Waiting for kippe/).waitFor()
+  await b.shot('clink-wait')
+  await a.page.getByText('ash_ley ist bereit').waitFor()
+  await b.page.getByText('kippe is ready').waitFor()
+  await a.shot('clink-ready')
+  await b.tap('Clink!')
+  await b.page.getByText('Not at the same time').waitFor()
+  await b.shot('clink-missed')
+  await Promise.all([a.tap('Anstoßen!'), b.tap('Clink!')])
+  await b.page.getByText('kippe’s lighter is now in your collection.').waitFor()
   await a.page.getByText('Das Feuerzeug von ash_ley ist jetzt in deiner Sammlung.').waitFor()
-  await a.shot('clink-joined')
+  await a.page.waitForTimeout(1700)
+  await a.shot('clink-done')
   await a.tap('Prost')
   await b.tap('Cheers')
-  await b.page.getByText('kippe is right here').waitFor({ timeout: 15_000 })
-  await b.tap('Cheers')
-  assert.ok(await b.page.getByRole('button', { name: 'Already clinked' }).isDisabled())
+  await a.page.waitForTimeout(1500)
+  assert.deepEqual([await a.page.getByRole('dialog').count(), await b.page.getByRole('dialog').count()], [0, 0], 'does not open again')
   for (const [tab, name] of [['Meetups', 'meets'], ['Stats', 'stats'], ['Profile', 'about']]) {
     await b.page.getByLabel(tab, { exact: true }).check()
     await b.shot('profile-' + name)
@@ -682,7 +677,8 @@ try {
   await c.page.getByText('Der 40C3 ist für alle beendet.').waitFor()
   await b.page.goto(ORIGIN + '/app/')
   await b.tap('Got it')
-  await b.tap('Do not count')
+  // Asked now, or already asked in the moment before the page was opened again.
+  await b.page.getByRole('button', { name: 'Do not count' }).click({ timeout: 2000 }).catch(() => {})
   await b.page.getByRole('heading', { name: 'See you at 41C3 <3' }).waitFor()
   assert.equal(await b.page.locator('nav a').count(), 3)
   await b.shot('goodbye')
