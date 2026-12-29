@@ -40,7 +40,7 @@ export type Profile = {
 export type Me = Profile & {
   lang: string; quietUntil: number; lastVisibility: Visibility; hasPassword: boolean; hasTotp: boolean
 }
-/** `all` is what everybody counted together, null while fewer than 3 people did. */
+/** `all` is what everybody counted together, null while fewer than 5 people did, and rounded to 5. */
 /** Meetups count once they start and somebody else is coming. `most` is the largest round. */
 export type Meets = { hosted: number; joined: number; most: number; alerts: number; coming: number }
 export type Smokes = {
@@ -54,7 +54,7 @@ export type Badge = { event: string; lighter: string; smoked: number; meets: num
 /** Whoever had an account before this was there. */
 export const EVENT_END = Date.parse('2026-12-31T00:00:00+01:00')
 export const EVENT_DAYS = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30']
-/** Everyone at the event together. null or left out while a sum comes from fewer than 3 people. */
+/** Everyone at the event together. null or left out while a sum comes from fewer than 5 people, and rounded to 5. */
 export type Everyone = {
   people: number; groups: number; days: { day: string; n: number | null }[]; smoked: number | null; spots: { area: string; n: number }[]
   checkins: number | null; alerts: number | null; coming: number | null; meets: number | null; clinks: number | null

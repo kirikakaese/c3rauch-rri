@@ -1,9 +1,9 @@
 // The institute's daily report. The numbers are real totals, the concern is not.
 export type Figures = {
   day: string
-  /** Null while fewer than 3 people count. */ smoked: number | null; before: number | null
+  /** Null while fewer than 5 people count, rounded to 5. */ smoked: number | null; before: number | null
   people: number; joined: number
-  /** Most check-ins so far, only once at least 3 people made them. */ area: { de: string; en: string; n: number } | null
+  /** Most check-ins so far, only once at least 5 people made them, rounded to 5. */ area: { de: string; en: string; n: number } | null
 }
 const pick = <T>(list: T[], day: string) => list[Number(day.slice(8)) % list.length]!
 

@@ -15,6 +15,7 @@ const COOKIE = 'kippr'
 const SESSION_MS = 30 * 86400_000
 const FRESH_MS = 5 * 60_000
 const HANDLE = /^[A-Za-z0-9_.-]{2,24}$/
+const HANDLE_KEEP = 30 * 86400_000
 
 type Flow = { kind: string; until: number; tries: number; userId: string; challenge?: string; handle?: string; secret?: Buffer }
 
@@ -61,21 +62,40 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
   const app = new Hono<Env>()
 
   // Half-finished sign-ups and WebAuthn challenges. Lost on restart, the person just starts again.
-  const flows = new Map<string, Flow>()
+  // Those of people who are not signed in (`guests`) are kept apart, so a flood of them cannot push out a signed-in person's.
+  const flows = new Map<string, Flow>(), guests = new Map<string, Flow>()
+  /** Wrong second factors per account at sign-in, see there. In memory like the limiter. */
+  const guesses = new Map<string, { n: number; until: number }>()
   const start = (f: Omit<Flow, 'until' | 'tries'>) => {
-    for (const [k, old] of flows) if (old.until < Date.now() || flows.size > 5000) flows.delete(k); else break
+    const guest = f.kind.startsWith('sign'), now = Date.now()
+    for (const m of [flows, guests]) for (const [k, old] of m) if (old.until < now) m.delete(k); else break
+    if (guest && guests.size >= 5000) {
+      const [k, oldest] = guests.entries().next().value!
+      // Signing in or up takes less than a minute. Younger ones stay, and the flood is turned away instead.
+      if (oldest.until - 4 * 60_000 > now) throw new Fail(429, 'slow_down')
+      guests.delete(k)
+    }
+    // Signed-in ones have no cap, so each account gets only a few.
+    if (!guest) limit('flow:' + f.userId, 20, 5)
     const id = token()
-    flows.set(id, { ...f, until: Date.now() + 5 * 60_000, tries: 0 })
+    ;(guest ? guests : flows).set(id, { ...f, until: now + 5 * 60_000, tries: 0 })
     return id
   }
+  /** A small budget for one device next to a large one for its network. An IPv4 address may be a whole venue behind NAT, so it only gets the large one. */
+  const perAddress = (c: Ctx, what: string, own: number, net: number, minutes: number) => {
+    const ip = clientIp(c, cfg, true), all = clientIp(c, cfg)
+    // The device first: once it is blocked it no longer uses up what the others on its network share.
+    if (ip !== all) limit(`${what}:${ip}`, own, minutes)
+    limit(`${what}-net:${all}`, net, minutes)
+  }
   const peek = (id: unknown, kind: string) => {
-    const f = typeof id === 'string' ? flows.get(id) : undefined
+    const f = typeof id === 'string' ? flows.get(id) ?? guests.get(id) : undefined
     if (!f || f.kind !== kind || f.until < Date.now()) throw new Fail(400, 'expired')
     return f
   }
   const take = (id: unknown, kind: string) => {
     const f = peek(id, kind)
-    flows.delete(id as string)
+    flows.delete(id as string) || guests.delete(id as string)
     return f
   }
 
@@ -86,11 +106,15 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
       { path: '/app', httpOnly: true, secure: true, sameSite: 'Lax', maxAge: SESSION_MS / 1000 })
   }
 
-  const newHandle = (b: Record<string, unknown>) => {
+  /** `count` runs once the input is well-formed, so garbage uses up nobody's sign-ups, but asking which names are taken does. */
+  const newHandle = (b: Record<string, unknown>, count: () => void) => {
     if (typeof b.handle !== 'string' || !HANDLE.test(b.handle)) throw new Fail(400, 'bad_handle')
     if (b.adult !== true) throw new Fail(400, 'adults_only')
+    count()
     // Admin rights follow the handle, so a configured handle must never be up for grabs.
-    if (cfg.admins.has(b.handle.toLowerCase()) || db.get('SELECT 1 FROM users WHERE handle = ?', b.handle))
+    // A deleted name stays taken for a while, so that nobody poses as the person who left.
+    if (cfg.admins.has(b.handle.toLowerCase()) || db.get('SELECT 1 FROM users WHERE handle = ?', b.handle)
+      || db.get('SELECT 1 FROM gone WHERE handle_hash = ? AND until > ?', sha256(b.handle.toLowerCase()), Date.now()))
       throw new Fail(409, 'handle_taken')
     return b.handle
   }
@@ -129,8 +153,7 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
 
   // Sign up
   app.post('/signup/passkey/options', async c => {
-    limit('signup:' + clientIp(c, cfg), 200, 60)
-    const handle = newHandle(await body(c)), userId = randomUUID()
+    const handle = newHandle(await body(c), () => perAddress(c, 'signup', 10, 1000, 60)), userId = randomUUID()
     const options = await registrationOptions(userId, handle)
     return c.json({ flow: start({ kind: 'signup-pk', userId, handle, challenge: options.challenge }), options })
   })
@@ -145,10 +168,13 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
     return c.json({ codes })
   })
   app.post('/signup/password', async c => {
-    limit('signup:' + clientIp(c, cfg), 200, 60)
-    const b = await body(c), handle = newHandle(b)
-    if (typeof b.password !== 'string' || [...b.password].length < 12 || b.password.length > 256) throw new Fail(400, 'weak_password')
-    const hash = await hashPassword(b.password), id = randomUUID()
+    const b = await body(c)
+    const handle = newHandle(b, () => {
+      if (typeof b.password !== 'string' || [...b.password].length < 12 || b.password.length > 256) throw new Fail(400, 'weak_password')
+      perAddress(c, 'signup', 10, 1000, 60)
+    })
+    perAddress(c, 'hash', 10, 300, 10)
+    const hash = await hashPassword(b.password as string), id = randomUUID()
     const codes = db.tx(() => {
       createUser(id, handle, b.lang)
       db.run('UPDATE users SET password_hash = ? WHERE id = ?', hash, id)
@@ -172,7 +198,8 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
     return { flow: start({ kind, userId, challenge: options.challenge }), options }
   }
   app.post('/signin/passkey/options', async c => {
-    limit('signin:' + clientIp(c, cfg), 300, 10)
+    // Costs next to nothing and the challenges have their own cap, so the network's share is large: one script must not keep a venue out.
+    perAddress(c, 'signin', 30, 2000, 10)
     return c.json(await passkeyChallenge('signin'))
   })
   app.post('/signin/passkey/verify', async c => {
@@ -185,19 +212,42 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
   app.post('/signin/password', async c => {
     const b = await body(c), handle = text(b.handle, 24), code = text(b.code, 40)
     const password = typeof b.password === 'string' ? b.password.slice(0, 256) : ''
-    const ip = clientIp(c, cfg)
-    limit('signin:' + ip, 300, 10)
-    // Per address first: a blocked address no longer counts against the nickname, so one troll cannot lock a person out.
-    limit('signin-user:' + handle.toLowerCase() + ' ' + ip, 10, 10)
-    limit('signin-user:' + handle.toLowerCase(), 50, 10)
+    // Every try costs a hash, so these count whether it was right or not.
+    perAddress(c, 'hash', 10, 300, 10)
+    // The rest is undone on success, so only wrong tries stay counted. Per device first, then per network (changing
+    // addresses inside it does not help), then per nickname: a blocked address no longer counts against the nickname.
+    const who = handle.toLowerCase(), mine = `signin-user-net:${who} ${clientIp(c, cfg)}`
+    const tries = [`signin-user:${who} ${clientIp(c, cfg, true)}`, mine, 'signin-user:' + who]
+    limit(tries[0]!, 10, 10)
+    limit(mine, 30, 10)
+    // 50 wrong tries from everywhere only lock out the networks that made 3 of them, or a few addresses could keep the owner out.
+    // shortcut: 300 from more than 80 networks still lock everyone out, which keeps guessing bounded. A cookie for known devices would end that too.
+    if (limit.used(tries[2]!) >= 50 && limit.used(mine) > 3) throw new Fail(429, 'slow_down')
+    limit(tries[2]!, 300, 10)
     const stored = db.get('SELECT password_hash FROM users WHERE handle = ?', handle)
     const passwordOk = await checkPassword(password, stored?.password_hash ?? null)
     // Read again: the account may have changed while the password was being hashed.
     const user = db.get('SELECT * FROM users WHERE handle = ?', handle)
     if (!user || !stored) throw new Fail(401, 'signin_failed')
-    const second = () => useTotp(db, cfg, user, code) || useRecovery(db, user, code)
+    // Right password, wrong code is a guess at the second factor: five an hour per account, then no code from the app counts until the hour is over.
+    // A recovery code still does, so the owner is not locked out. The answer stays the same, or the lock would tell that the password was right.
+    const second = () => {
+      const g = guesses.get(user.id), now = Date.now(), open = !g || g.until < now, locked = !open && g.n >= 5
+      if (!locked && useTotp(db, cfg, user, code) || useRecovery(db, user, code)) return guesses.delete(user.id), true // the owner's own typos do not add up
+      if (!code || locked) return false
+      if (!open) g.n++
+      else {
+        guesses.set(user.id, { n: 1, until: now + 60 * 60_000 })
+        const en = user.lang === 'en'
+        db.run("INSERT INTO notices VALUES (?,?,NULL,?,?,'/app/me/security',?,?,'')", randomUUID(), user.id, en ? 'Wrong 2FA code at sign-in' : 'Falscher 2FA-Code bei der Anmeldung',
+          en ? 'Someone entered your password with a wrong 2FA code. If that was not you, change your password now.' : 'Jemand hat dein Passwort mit einem falschen 2FA-Code eingegeben. Wenn du das nicht warst, ändere jetzt dein Passwort.', now, now + 7 * 86400_000)
+        changed()
+      }
+      return false
+    }
     if (!(user.totp_secret ? passwordOk && second() : user.password_hash && passwordOk || useRecovery(db, user, code))) throw new Fail(401, 'signin_failed')
     if (user.suspended) throw new Fail(403, 'suspended')
+    tries.forEach(limit.undo)
     signIn(c, user.id)
     return c.json({ ok: true })
   })
@@ -236,7 +286,7 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
   app.post('/account/reauth/password', async c => {
     const u = c.get('user'), { password } = await body(c)
     limit('reauth:' + u.id, 10, 10)
-    if (u.totp_secret || !u.password_hash || !await checkPassword(typeof password === 'string' ? password.slice(0, 256) : '', u.password_hash)) throw new Fail(400, 'wrong_password')
+    if (u.totp_secret || !u.password_hash || !await checkPassword(typeof password === 'string' ? password.slice(0, 256) : '', u.password_hash, true)) throw new Fail(400, 'wrong_password')
     return refresh(c)
   })
   app.post('/account/passkeys/options', async c => {
@@ -264,7 +314,7 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
     if (!u.password_hash) throw new Fail(400, 'bad_request')
     if (typeof password !== 'string' || [...password].length < 12 || password.length > 256) throw new Fail(400, 'weak_password')
     limit('password:' + u.id, 5, 10)
-    const hash = await hashPassword(password)
+    const hash = await hashPassword(password, true)
     db.run('UPDATE users SET password_hash = ? WHERE id = ?', hash, u.id)
     db.run('DELETE FROM sessions WHERE user_id = ? AND id <> ?', u.id, c.get('session').id)
     return c.json({ ok: true })
@@ -306,6 +356,7 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
     db.tx(() => {
       for (const g of db.all('SELECT id FROM groups WHERE owner_id = ?', id)) leaveGroup(db, g.id, id)
       db.run('DELETE FROM users WHERE id = ?', id)
+      db.run('INSERT OR REPLACE INTO gone VALUES (?,?)', sha256(c.get('user').handle.toLowerCase()), Date.now() + HANDLE_KEEP)
     })
     deleteCookie(c, COOKIE, { path: '/app', secure: true })
     changed()

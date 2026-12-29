@@ -10,3 +10,10 @@ ExecStart=/usr/bin/node scripts/backup.ts
 StateDirectory=kippr
 StateDirectoryMode=0700
 UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+# The backup talks to nobody.
+PrivateNetwork=true

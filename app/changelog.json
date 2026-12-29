@@ -101,10 +101,17 @@
     "- Everything else got the new look: alerts, profiles, the lighter collection, news, settings, moderation.",
     "- New here, or lost? A short tour shows you around. Start it again any time from Me."
   ] },
-  { "version": "3.1", "title": "Wrapped, for all of us", "body": [
+  { "version": "3.1", "title": "Safety check", "body": [
+    "- Totals of everyone, like cigarettes counted, now show from 5 people on and are rounded. Nobody can work out your number.",
+    "- Deleted your account? Your nickname stays reserved for 30 days, so nobody can pose as you.",
+    "- Moderators confirm their sign-in before sensitive actions, and the admins can see what the moderation did.",
+    "- Signing in and signing up works more fairly when many people share one network.",
+    "- If someone enters your password with a wrong 2FA code, you get a notice."
+  ] },
+  { "version": "3.2", "title": "Wrapped, for all of us", "body": [
     "- The Wrapped now has two tabs: yours and everyone's. See how many people were in, all cigarettes per day, the top 3 smoking spots, how often we clinked, and every meetup.",
     "- New look: big coloured scenes, with your lighter and the ones you clinked with on the street.",
     "- There is a picture to share for everyone together too.",
-    "- Only sums, never names, and only from 3 people up. If you turned on \"Count my check-ins\", yours count towards the sum. You can turn it off any time in Stats."
+    "- Only sums, never names, and only from 5 people up and rounded. If you turned on \"Count my check-ins\", yours count towards the sum. You can turn it off any time in Stats."
   ] }
 ]

@@ -49,33 +49,35 @@ export function decrypt(key: Buffer, blob: Uint8Array, context: string) {
   return Buffer.concat([d.update(blob.subarray(28)), d.final()])
 }
 
-// Each hash takes 128 MB, so only two run at once and the queue is bounded.
+// Each hash takes 128 MB, so only two run at once and the queues are bounded.
+// Signed-in people (`known`) wait in their own queue and go first, so a flood of anonymous sign-ins cannot keep them out.
 let running = 0
-const waiting: (() => void)[] = []
+const waiting: (() => void)[] = [], first: (() => void)[] = []
 export class Busy extends Error {}
-async function derive(password: string, salt: Buffer) {
+async function derive(password: string, salt: Buffer, known: boolean) {
   if (running >= 2) {
-    if (waiting.length >= 50) throw new Busy()
-    await new Promise<void>(r => waiting.push(r)) // the finishing hash hands over its slot
+    const queue = known ? first : waiting
+    if (queue.length >= 50) throw new Busy()
+    await new Promise<void>(r => queue.push(r)) // the finishing hash hands over its slot
   } else running++
   try {
     return await new Promise<Buffer>((ok, fail) =>
       scrypt(password.normalize('NFKC'), salt, 32, { N: 2 ** 17, r: 8, p: 1, maxmem: 2 ** 28 },
         (e, k) => (e ? fail(e) : ok(k))))
   } finally {
-    const next = waiting.shift()
+    const next = first.shift() ?? waiting.shift()
     if (next) next()
     else running--
   }
 }
-export async function hashPassword(password: string) {
+export async function hashPassword(password: string, known = false) {
   const salt = randomBytes(16)
-  return Buffer.concat([salt, await derive(password, salt)])
+  return Buffer.concat([salt, await derive(password, salt, known)])
 }
 const DUMMY = randomBytes(48)
 /** Does the same work when there is no hash, so timing does not reveal accounts. */
-export async function checkPassword(password: string, stored: Uint8Array | null) {
+export async function checkPassword(password: string, stored: Uint8Array | null, known = false) {
   const s = Buffer.from(stored ?? DUMMY)
-  const ok = timingSafeEqual(await derive(password, s.subarray(0, 16)), s.subarray(16))
+  const ok = timingSafeEqual(await derive(password, s.subarray(0, 16), known), s.subarray(16))
   return ok && stored !== null
 }

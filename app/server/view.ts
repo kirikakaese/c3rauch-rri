@@ -82,8 +82,12 @@ function counts(db: Db, slugs: string[], now = Date.now()) {
 /** The date in Hamburg, whatever the server's time zone. */
 export const today = (now = Date.now()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(now)
 
-// One or two people could work out each other's number from the sum.
-const sum = (r?: Row) => r && r.people >= 3 ? r.n as number : null
+// A few people could work out each other's number from the sum, and with three, two extra accounts were enough to do it to someone.
+// So sums start at 5 people and come in steps of 5: total minus own numbers is then no longer one person's number.
+// shortcut: someone with four extra accounts can still find the step by changing their own count; exact answers to that need random noise, add it if totals ever show for small rounds.
+const MIN_PEOPLE = 5
+const coarse = (n: number) => Math.round(n / 5) * 5
+const sum = (r?: Row) => r && r.people >= MIN_PEOPLE ? coarse(r.n) : null
 const perDay = (db: Db, userId: string, days: string[]) =>
   days.map(day => ({ day, n: (db.get('SELECT n FROM smokes WHERE user_id = ? AND day = ?', userId, day)?.n ?? 0) as number }))
 
@@ -159,7 +163,7 @@ export function everyone(db: Db, base: Area[]): Everyone {
   const tallied = (where: string) => sum(db.get(`SELECT sum(n) n, count(DISTINCT user_id) people FROM tally WHERE ${where}`))
   const days = EVENT_DAYS.map(day => ({ day, n: sum(db.get('SELECT sum(n) n, count(*) people FROM smokes WHERE day = ?', day)) as number | null }))
   const known = new Set(places(db, base).filter(p => !p.hidden).map(p => p.slug))
-  const spots = db.all("SELECT substr(what, 4) area, sum(n) n FROM tally WHERE what LIKE 'at:%' GROUP BY what HAVING count(*) >= 3 ORDER BY n DESC, what").map(r => ({ area: r.area as string, n: r.n as number }))
+  const spots = db.all(`SELECT substr(what, 4) area, sum(n) n FROM tally WHERE what LIKE 'at:%' GROUP BY what HAVING count(*) >= ${MIN_PEOPLE} ORDER BY n DESC, what`).map(r => ({ area: r.area as string, n: coarse(r.n) }))
   return {
     people: n('SELECT count(*) n FROM users WHERE suspended = 0 AND created_at < ?'), groups: db.get('SELECT count(*) n FROM groups')!.n,
     days, smoked: days.some(d => d.n !== null) ? days.reduce((all, d) => all + (d.n ?? 0), 0) : null,
@@ -192,16 +196,16 @@ export function collection(db: Db, id: string): Collection {
     total: Math.max(met.length, db.get('SELECT count(*) n FROM users WHERE suspended = 0 AND id <> ?', id)!.n) }
 }
 
-/** Totals for the daily bulletin. Nothing in it comes from fewer than 3 people. */
+/** Totals for the daily bulletin. Nothing in it comes from fewer than 5 people, see `sum`. */
 export function figures(db: Db, base: Area[], now = Date.now()): Figures {
   const day = today(now), smoked = (d: string) => sum(db.get('SELECT sum(n) n, count(*) people FROM smokes WHERE day = ?', d))
   const known = new Map(places(db, base).filter(p => !p.hidden).map(p => [p.slug, p]))
-  const top = db.all("SELECT substr(what, 4) slug, sum(n) n FROM tally WHERE what LIKE 'at:%' GROUP BY what HAVING count(*) >= 3 ORDER BY n DESC, what").find(r => known.has(r.slug))
+  const top = db.all(`SELECT substr(what, 4) slug, sum(n) n FROM tally WHERE what LIKE 'at:%' GROUP BY what HAVING count(*) >= ${MIN_PEOPLE} ORDER BY n DESC, what`).find(r => known.has(r.slug))
   const area = top && known.get(top.slug)!
   return {
     day, smoked: smoked(day), before: smoked(today(now - 86400_000)), people: Math.max(1, db.get('SELECT count(*) n FROM users')!.n),
     joined: db.all('SELECT created_at FROM users WHERE created_at > ?', now - 86400_000).filter(r => today(r.created_at) === day).length,
-    area: area ? { de: area.own ? area.name_de : `Bereich ${area.code}`, en: area.own ? area.name_en : `Area ${area.code}`, n: top.n } : null,
+    area: area ? { de: area.own ? area.name_de : `Bereich ${area.code}`, en: area.own ? area.name_en : `Area ${area.code}`, n: coarse(top.n) } : null,
   }
 }
 /** Bulletins are posts to everyone that hold figures instead of text, so that everyone reads them in their language. */
@@ -304,7 +308,7 @@ export const toMe = (u: Row): Me => ({
   hasPassword: u.password_hash !== null, hasTotp: u.totp_secret !== null,
 })
 
-/** All totals, as the moderators see them. Counts only: no names, and the cigarettes follow the same rule of 3 as everywhere. */
+/** All totals, as the moderators see them. Counts only: no names, and the cigarettes follow the same rule of 5 as everywhere. */
 export function adminStats(db: Db, online: number, peak: number, now = Date.now()): AdminStats {
   const n = (sql: string, ...p: number[]) => (db.get(sql, ...p)!.n ?? 0) as number
   const noon = Date.parse(today(now) + 'T12:00:00Z'), joined = db.all('SELECT created_at FROM users WHERE created_at > ?', now - 8 * 86400_000).map(r => today(r.created_at))
@@ -331,5 +335,6 @@ export function adminStats(db: Db, online: number, peak: number, now = Date.now(
 export function publicStats(s: AdminStats): AdminStats {
   const { suspended, ...people } = s.people, { pending, reports, ...totals } = s.totals
   const blur = <T extends object>(group: T) => Object.fromEntries(Object.entries(group).map(([k, n]) => [k, n === 1 || n === 2 ? '1-2' : n])) as T
-  return { days: s.days, people: blur(people), now: blur(s.now), totals: blur(totals) }
+  // A day's bars need a number, so a single sign-up shows as 2.
+  return { days: s.days.map(d => ({ ...d, n: d.n === 1 ? 2 : d.n })), people: blur(people), now: blur(s.now), totals: blur(totals) }
 }

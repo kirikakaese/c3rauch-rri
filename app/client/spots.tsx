@@ -27,13 +27,14 @@ export function SuggestDialog({ onClose }: { onClose: () => void }) {
 const nextCode = (all: Place[]) => 'S' + (1 + Math.max(0, ...all.map(a => Number(/^S(\d+)$/i.exec(a.code)?.[1] ?? 0))))
 
 function Editor({ place, others, onClose, onChange }: { place?: AdminPlace; others: Place[]; onClose: () => void; onChange: () => Promise<void> }) {
-  const { run } = useUi(), pending = place?.status === 'pending'
+  const { run } = useUi(), pending = place?.status === 'pending', admin = useLive().state!.me.role === 'admin'
   const [at, setAt] = useState<Point | null>(place ? { x: place.x, y: place.y } : null), [busy, setBusy] = useState(false), [reason, setReason] = useState<string | null>(null)
   const plain = place && !place.own // c3nav's own names are shown as "Area 2", so start from that
   const [f, setF] = useState({ code: place?.code || nextCode(others), name_de: plain ? officialName(place.code, 'de') : place?.name_de ?? '', name_en: plain ? officialName(place.code, 'en') : place?.name_en ?? '', where_de: place?.where_de ?? '', where_en: place?.where_en ?? '' })
   const send = async (method: string, path: string, json: unknown, done: string) => {
     setBusy(true)
-    if (await run(async () => { if (!at) throw new Error('no_place'); await api(method, '/admin/spots' + path, json); await onChange() }, done)) onClose()
+    // Closing is part of the action, so that it also happens when the action runs again after confirming the sign-in.
+    await run(async () => { if (!at) throw new Error('no_place'); await api(method, '/admin/spots' + path, json); await onChange(); onClose() }, done)
     setBusy(false)
   }
   const save = (status: 'live' | 'hidden', done: string) => send(place ? 'PUT' : 'POST', place ? '/' + place.slug : '', { ...f, ...at, status }, done)
@@ -50,7 +51,7 @@ function Editor({ place, others, onClose, onChange }: { place?: AdminPlace; othe
       <button class="primary" disabled={busy}>{t(pending ? 'ed_approve' : place?.hidden ? 'ed_show' : place ? 'save' : 'ed_add')}</button>
       {place && !pending && !place.hidden && <button type="button" class="wide danger" disabled={busy} onClick={() => confirm(t('ed_hide_confirm')) && void save('hidden', t('ed_hidden_done'))}>{t('ed_hide')}</button>}
       {place?.changed && <button type="button" class="wide plain" disabled={busy} onClick={() => confirm(t('ed_reset_confirm')) && void send('DELETE', '/' + place.slug, undefined, t('saved'))}>{t('ed_reset')}</button>}
-      {place && !pending && <button type="button" class="wide danger" disabled={busy} onClick={() => confirm(t('ed_delete_confirm', { name: areaName(place) })) && void send('DELETE', `/${place.slug}/forever`, undefined, t('ed_deleted'))}>{t('ed_delete')}</button>}
+      {admin && place && !pending && <button type="button" class="wide danger" disabled={busy} onClick={() => confirm(t('ed_delete_confirm', { name: areaName(place) })) && void send('DELETE', `/${place.slug}/forever`, undefined, t('ed_deleted'))}>{t('ed_delete')}</button>}
       {pending && reason === null && <button type="button" class="wide danger" onClick={() => setReason('')}>{t('ed_reject')}</button>}
     </form>
     {pending && reason !== null && <form class="reject" onSubmit={e => { e.preventDefault(); void send('POST', `/${place.slug}/reject`, { reason }, t('ed_rejected')) }}>

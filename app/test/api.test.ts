@@ -442,8 +442,8 @@ test('every smoking area has a source and a unique slug', () => {
   for (const a of areas) for (const k of ['slug', 'name_de', 'name_en', 'where_de', 'where_en', 'c3nav_url', 'source']) assert.ok(a[k], `${a.slug}.${k}`)
 })
 
-test('counter: own number per day, sums only from 3 people, delete', async () => {
-  const { user, db } = setup(), [a, b, c] = ['a', 'b', 'c'].map(user) as [ReturnType<typeof user>, ReturnType<typeof user>, ReturnType<typeof user>]
+test('counter: own number per day, sums only from 5 people and rounded to 5, delete', async () => {
+  const { user, db } = setup(), [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map(user) as [ReturnType<typeof user>, ReturnType<typeof user>, ReturnType<typeof user>, ReturnType<typeof user>, ReturnType<typeof user>]
   const add = (u: typeof a, n: unknown) => u.do('POST', '/smokes', { n })
   for (const bad of [0, 4, -2, '1', null]) assert.equal((await add(a, bad)).status, 400)
   assert.equal((await add(a, -1)).body.total, 0, 'never below zero')
@@ -452,11 +452,12 @@ test('counter: own number per day, sums only from 3 people, delete', async () =>
   assert.equal(two.days.length, 7)
   assert.equal(two.days[6].n, 1, 'B sees only their own')
   assert.deepEqual(two.all, { today: null, total: null })
-  assert.deepEqual((await add(c, 1)).body.all, { today: 4, total: 4 })
+  for (const u of [c, d]) assert.deepEqual((await add(u, 1)).body.all, { today: null, total: null })
+  assert.deepEqual((await add(e, 2)).body.all, { today: 5, total: 5 }, '7 from five people, in steps of 5')
   assert.equal((await a.do('DELETE', '/smokes')).body.total, 0)
   assert.equal((await b.do('GET', '/smokes')).body.all.total, null)
   db.run('DELETE FROM users WHERE id = ?', b.id)
-  assert.equal(db.get('SELECT count(*) n FROM smokes')!.n, 1)
+  assert.equal(db.get('SELECT count(*) n FROM smokes')!.n, 3)
 })
 
 test('wrapped: opt-in totals, closed until the end, deleted when turned off', async () => {
@@ -482,18 +483,18 @@ test('wrapped: opt-in totals, closed until the end, deleted when turned off', as
   assert.equal((await x.do('GET', '/wrapped')).status, 404)
 })
 
-test('wrapped of everyone: sums from 3 people up, and nothing that gives a smaller one away', async () => {
-  const { user, db } = setup(), [a, b, c] = ['a', 'b', 'c'].map(h => user(h)) as [any, any, any], all = [a, b, c]
+test('wrapped of everyone: sums from 5 people up and rounded to 5, and nothing that gives a smaller one away', async () => {
+  const { user, db } = setup(), all = ['a', 'b', 'c', 'd', 'e'].map(h => user(h)) as any[], [a, b, c, d, e5] = all
   for (const u of all) {
     db.run("INSERT INTO smokes VALUES (?, '2026-12-28', 40)", u.id)
     db.run("INSERT INTO tally VALUES (?, ?, 2), (?, 'alert', 1), (?, 'meet:host', 1)", u.id, 'at:' + A, u.id, u.id)
   }
-  db.run("INSERT INTO smokes VALUES (?, '2026-12-27', 7)", a.id)
-  db.run("INSERT INTO tally VALUES (?, ?, 9), (?, 'coming', 5)", a.id, 'at:' + B, a.id)
-  for (const [x, y] of [[a, b], [b, c]]) db.run('INSERT INTO met VALUES (?,?), (?,?)', x.id, y.id, y.id, x.id)
+  for (const u of all.slice(1)) db.run("INSERT INTO smokes VALUES (?, '2026-12-27', 7)", u.id)
+  for (const u of all.slice(1)) db.run("INSERT INTO tally VALUES (?, ?, 9), (?, 'coming', 5)", u.id, 'at:' + B, u.id)
+  for (const [x, y] of [[a, b], [b, c], [d, e5]]) db.run('INSERT INTO met VALUES (?,?), (?,?)', x.id, y.id, y.id, x.id)
   const { everyone: e } = (await a.do('GET', '/wrapped')).body
-  assert.deepEqual(e.days.map((d: any) => d.n), [null, 120, null, null])
-  assert.deepEqual({ ...e, days: 0 }, { people: 3, groups: 0, days: 0, smoked: 120, spots: [{ area: A, n: 6 }], checkins: 6, alerts: 3, coming: null, meets: 3, clinks: 2 })
+  assert.deepEqual(e.days.map((d: any) => d.n), [null, 200, null, null])
+  assert.deepEqual({ ...e, days: 0 }, { people: 5, groups: 0, days: 0, smoked: 200, spots: [{ area: A, n: 10 }], checkins: 10, alerts: 5, coming: null, meets: 5, clinks: 5 })
 })
 
 test('meetups: announced, answered by the group, reminded once, cancelled', async () => {
@@ -537,7 +538,8 @@ test('meetups: announced, answered by the group, reminded once, cancelled', asyn
   await again()
   await admin.do('DELETE', `/groups/${g2.id}/members/${host.id}`)
   assert.equal(await told(), 1, 'removed')
-  await boss.call(host.cookie, 'POST', '/invites/' + g2.token, {})
+  // The old link went with the removal, so the host needs a new one.
+  await boss.call(host.cookie, 'POST', '/invites/' + (await admin.do('POST', `/groups/${g2.id}/invite`, {})).body.token, {})
   await again()
   await admin.do('PUT', '/admin/users/' + host.id, { suspended: true })
   assert.equal(await told(), 2, 'suspended')
@@ -855,8 +857,8 @@ test('lost lighter: only people at that spot see it, only they can have found it
   assert.equal((await a.do('GET', '/people/' + b.id)).body.handle, 'b1', 'still checked in for everyone')
 })
 
-test('bulletin: once each evening of the event, in both languages, nothing from fewer than 3 people', async () => {
-  const { user, call, remind, db } = setup(), a = user('a1'), b = user('b1'), c = user('c1')
+test('bulletin: once each evening of the event, in both languages, nothing from fewer than 5 people', async () => {
+  const { user, call, remind, db } = setup(), a = user('a1'), b = user('b1'), c = user('c1'), d = user('d1'), e = user('e1')
   const at = (s: string) => Date.parse(s + ':00+01:00'), add = (u: typeof a, day: string, n: number) => db.run('INSERT INTO smokes VALUES (?,?,?)', u.id, day, n)
   assert.equal((await call('', 'GET', '/bulletin')).body, null)
   remind(at('2026-12-28T19:59')); remind(at('2026-12-20T21:00'))
@@ -865,11 +867,11 @@ test('bulletin: once each evening of the event, in both languages, nothing from 
   remind(at('2026-12-28T20:00')); remind(at('2026-12-28T20:01'))
   assert.equal(db.get("SELECT count(*) n FROM notices WHERE id LIKE 'rri-%'")!.n, 1)
   assert.doesNotMatch(JSON.stringify((await call('', 'GET', '/bulletin')).body), /14|7 Zig/)
-  for (const u of [a, b, c]) add(u, '2026-12-29', 2)
+  for (const u of [a, b, c, d, e]) add(u, '2026-12-29', 2)
   remind(at('2026-12-29T20:00'))
-  assert.match((await call('', 'GET', '/bulletin')).body.body, /Heute wurden 6 Zigaretten gezählt\. .*\nDie Rauchinzidenz liegt bei 200 /)
+  assert.match((await call('', 'GET', '/bulletin')).body.body, /Heute wurden 10 Zigaretten gezählt\. .*\nDie Rauchinzidenz liegt bei 200 /)
   await a.do('PUT', '/me/lang', { lang: 'en' })
-  assert.match((await a.do('GET', '/news')).body[0].body, /^6 cigarettes were counted today/)
+  assert.match((await a.do('GET', '/news')).body[0].body, /^10 cigarettes were counted today/)
   db.run('DELETE FROM notices')
   remind(at('2026-12-29T21:00'))
   assert.equal((await call('', 'GET', '/bulletin')).body, null, 'deleted stays deleted')

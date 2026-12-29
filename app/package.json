@@ -22,7 +22,7 @@
     "vite": "^8.4.6"
   },
   "scripts": {
-    "dev": "node --watch server/index.ts & vite",
+    "dev": "KIPPR_DEV=1 node --watch server/index.ts & vite",
     "build": "tsc && vite build",
     "start": "node server/index.ts",
     "test": "tsc && node --test 'test/*.test.ts'",

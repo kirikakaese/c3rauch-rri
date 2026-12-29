@@ -12,7 +12,7 @@ import { totp, totpStep } from '../server/crypto.ts'
 const { chromium } = createRequire(import.meta.url)('playwright')
 const PORT = 8799, ORIGIN = `http://localhost:${PORT}`, data = mkdtempSync(join(tmpdir(), 'kippr-'))
 const server = spawn(process.execPath, [join(import.meta.dirname, '../server/index.ts')],
-  { env: { ...process.env, NODE_ENV: 'test', PORT, KIPPR_ORIGIN: ORIGIN, KIPPR_DATA: data, KIPPR_ADMINS: 'boss', KIPPR_WRAPPED_AT: '2026-01-01' }, stdio: ['ignore', 'pipe', 'inherit'] })
+  { env: { ...process.env, NODE_ENV: 'test', KIPPR_DEV: '1', PORT, KIPPR_ORIGIN: ORIGIN, KIPPR_DATA: data, KIPPR_ADMINS: 'boss', KIPPR_WRAPPED_AT: '2026-01-01' }, stdio: ['ignore', 'pipe', 'inherit'] })
 await new Promise((ok, fail) => { server.stdout.once('data', ok); server.once('exit', () => fail(new Error('server exited'))) })
 const browser = await chromium.launch()
 const problems = []
@@ -554,9 +554,9 @@ try {
   await c.page.getByRole('textbox', { name: /^Text/ }).fill('Ihr könnt jetzt Treffen planen.\n\nUnter „Ich“ gibt es eine zweite Feuerzeugform.')
   await c.page.getByLabel(/^Version/).fill('1.4')
   await c.shot('news-write')
+  await a.nav('Home') // before posting: the update screen covers the bar as soon as it arrives
   await c.tap('Veröffentlichen')
   await c.page.locator('.news').getByText('Neu: Treffen').waitFor()
-  await a.nav('Home')
   await a.page.getByRole('dialog', { name: /^Neu: Treffen/ }).waitFor()
   await a.shot('splash-update')
   await a.page.setViewportSize({ width: 1280, height: 800 })

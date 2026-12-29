@@ -42,19 +42,25 @@ export function oneOf<T>(v: unknown, options: readonly T[]) {
 export function limiter() {
   const hits = new Map<string, { n: number; until: number }>()
   setInterval(() => { for (const [k, h] of hits) if (h.until < Date.now()) hits.delete(k) }, 60_000).unref()
-  return (key: string, max: number, minutes: number) => {
+  const count = (key: string, max: number, minutes: number) => {
     const now = Date.now()
     let h = hits.get(key)
     if (!h || h.until < now) hits.set(key, (h = { n: 0, until: now + minutes * 60_000 }))
     if (++h.n > max) throw new Fail(429, 'slow_down')
   }
+  return Object.assign(count, {
+    /** Takes one back, so that only what failed stays counted. Counting first and undoing leaves no gap for parallel requests. */
+    undo: (key: string) => { const h = hits.get(key); if (h && h.n > 0) h.n-- },
+    used: (key: string) => { const h = hits.get(key); return h && h.until >= Date.now() ? h.n : 0 },
+  })
 }
 
-export function clientIp(c: Ctx, cfg: Config) {
+/** `exact`: the one device. Otherwise its network, which for IPv6 is the /64. */
+export function clientIp(c: Ctx, cfg: Config, exact = false) {
   // Caddy appends the real peer last, so earlier entries may be forged but the last one is not.
   const fwd = cfg.trustProxy ? c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined
   const ip = fwd || c.env?.incoming?.socket.remoteAddress || 'unknown'
-  if (!ip.includes(':') || ip.includes('.')) return ip
+  if (exact || !ip.includes(':') || ip.includes('.')) return ip
   // One home or phone network is a /64. "::" stands for the zeros left out, which may be part of it.
   const [head = '', tail] = ip.split('::'), h = head ? head.split(':') : [], t = tail ? tail.split(':') : []
   return (tail === undefined ? h : [...h, ...Array(8 - h.length - t.length).fill('0'), ...t]).slice(0, 4).join(':')
