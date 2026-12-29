@@ -4,6 +4,7 @@ import qrcode from 'qrcode-generator'
 import corners from './40c3/Square3.svg?raw'
 import cross from './40c3/Square1.svg?raw'
 import logo from './40c3/40C3_Logo_A.svg?raw'
+import skyline from './40c3/Pattern0.svg?raw'
 import star from './40c3/Star.svg?raw'
 import swirl from './40c3/Icon_Swirl.svg?raw'
 import { LIGHTER_BOX, lighterDefs, lighterFor, lighterShapes, parseDesign, SPARKS } from '../shared/lighter.ts'
@@ -181,6 +182,6 @@ export const Stamp = ({ of }: { of: Profile }) => of.was40c3 ? <p class="stamp">
 
 /** The card at the top of a profile: lighter, name, and what goes under it. */
 export const Pass = ({ of, lighter, children }: { of: Profile; lighter: ComponentChildren; children?: ComponentChildren }) => <section class="pass"><p class="strip"><span>Model Citizen</span><Art svg={star} /></p>
-  <div class="who me">{lighter}<div><h1>{of.handle}</h1><RoleTag of={of} />{of.pronouns && <p>{of.pronouns}</p>}{children}</div></div>
+  <div class="who me"><Art svg={skyline} cls="skyline" />{lighter}<div><h1>{of.handle}</h1><RoleTag of={of} />{of.pronouns && <p>{of.pronouns}</p>}{children}</div></div>
   <Stamp of={of} /></section>
 export const placeOf = (slug: string) => areaName(areaBySlug(slug))

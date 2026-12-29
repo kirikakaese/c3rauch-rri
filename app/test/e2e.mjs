@@ -29,6 +29,12 @@ async function phone(lang) {
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true } })
   const tap = name => page.getByRole('button', { name, exact: true }).click()
   const nav = name => page.getByRole('navigation').getByRole('link', { name: new RegExp('^' + name) }).click()
+  // The bell is in the bar, once it is folded out.
+  const bell = async () => {
+    await nav('Home')
+    await page.locator('.now-bar .body').click()
+    await page.locator('.full .ring').click()
+  }
   const slide = async name => {
     await page.waitForTimeout(300) // the sheet slides in
     await page.getByRole('slider', { name }).scrollIntoViewIfNeeded()
@@ -57,9 +63,23 @@ async function phone(lang) {
     await shot('splash-' + handle)
     await splash.getByRole('button').click()
     await splash.waitFor({ state: 'detached' })
+    // The tour points at one thing after the other, once.
+    const tour = page.locator('.tour')
+    for (let i = 1; i <= 5; i++) {
+      await tour.getByRole('img', { name: i + '/5' }).waitFor()
+      if (handle === 'kippe') await shot('tour-' + i)
+      await tour.locator('.primary').click()
+    }
+    await tour.waitFor({ state: 'detached' })
     await page.getByRole('navigation').waitFor()
   }
-  return { ctx, page, tap, slide, nav, shot, signUp, welcome }
+  const leave = async () => {
+    await page.locator('.now-bar').getByRole('button', { name: /^(Auschecken|Check out)$/ }).click()
+    await slide(/^(Schieben zum Auschecken|Slide to check out)$/)
+  }
+  /** Two hours ahead, so the bar does not announce it yet. */
+  const later = () => page.locator('input[type=datetime-local]').fill(new Date(Date.now() + 2 * 3600_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16))
+  return { ctx, page, tap, slide, nav, bell, leave, later, shot, signUp, welcome }
 }
 
 try {
@@ -139,12 +159,12 @@ try {
   await b.page.getByText('kippe').waitFor()
   await b.shot('group')
 
-  await a.nav('Alarm')
+  await a.bell()
   await a.shot('alert')
   await a.page.getByRole('button', { name: /^Ich geh eine rauchen/ }).click()
   await b.nav('Home')
   await b.welcome('ash_ley')
-  await b.page.getByText('kippe is going for a smoke').waitFor()
+  await b.page.getByText('kippe calls you').waitFor()
   await b.page.locator('nav .to-now .badge').waitFor()
   await b.shot('alert-received')
   await b.tap('Coming')
@@ -156,14 +176,15 @@ try {
 
   await a.tap('Treffen planen')
   await a.shot('plan-form')
+  await a.later()
   await a.tap('Gruppe einladen')
   await a.page.getByText('Dein Treffen').waitFor()
-  await b.nav('Alert')
+  await b.bell()
   await b.page.getByText('Your meetups').waitFor()
   assert.equal(await b.page.getByText(/kippe is/).count(), 0, 'what others start is only on Home')
   await b.nav('Home')
   await b.page.getByText('kippe is planning a smoke').waitFor()
-  await b.page.locator('.card', { hasText: 'is planning' }).getByRole('button', { name: 'Coming', exact: true }).click()
+  await b.page.locator('.meet', { hasText: 'is planning' }).getByRole('button', { name: 'Coming', exact: true }).click()
   await a.page.getByText('Dabei: ash_ley').waitFor()
   await a.page.getByText('Dabei: ash_ley').scrollIntoViewIfNeeded()
   await a.shot('plan')
@@ -202,7 +223,7 @@ try {
   assert.equal(await inBar.inputValue(), '0')
   assert.equal(await a.page.getByRole('dialog').count(), 1)
   await a.slide('Schieben zum Einchecken')
-  await a.page.getByRole('slider', { name: 'Schieben zum Auschecken' }).waitFor()
+  await a.page.getByRole('button', { name: 'Auschecken' }).waitFor()
   // B arrives by QR code.
   await b.page.goto(ORIGIN + '/app/a/smoking-8')
   await b.page.getByText('Standing here?').waitFor()
@@ -210,23 +231,24 @@ try {
   await b.slide('Slide to check in')
   await b.page.getByRole('button', { name: '+10 min' }).waitFor()
   // B said yes to A's alert, so A's profile does not ask again. After a no it does.
-  await b.page.locator('.tile', { hasText: 'kippe' }).click()
+  await b.page.locator('.figure', { hasText: 'kippe' }).click()
   assert.ok(await b.page.getByRole('button', { name: 'Announced' }).isDisabled())
   await b.tap('Back')
+  await b.page.locator('.meet').getByText('kippe is going for a smoke').click()
   await b.tap('Not now')
-  await b.page.getByText('kippe is going for a smoke').waitFor({ state: 'detached' })
-  await b.page.locator('.tile', { hasText: 'kippe' }).click()
+  await b.page.locator('.meet').waitFor({ state: 'detached' })
+  await b.page.locator('.figure', { hasText: 'kippe' }).click()
   await b.shot('person')
   await b.tap('Coming!')
   await b.page.getByRole('button', { name: 'Announced' }).waitFor()
-  await b.nav('Alert')
+  await b.bell()
   await b.page.getByText('You said no').waitFor()
   await b.shot('declined')
   await b.tap('Coming')
   await b.page.getByText('You said no').waitFor({ state: 'detached' })
   await b.nav('Home')
   await a.page.getByText('ash_ley kommt zu dir').waitFor()
-  await a.page.locator('.tile', { hasText: 'ash_ley' }).waitFor()
+  await a.page.locator('.figure', { hasText: 'ash_ley' }).waitFor()
   await a.page.setViewportSize({ width: 360, height: 740 })
   await a.shot('now-small')
   await a.page.setViewportSize({ width: 390, height: 844 })
@@ -317,7 +339,7 @@ try {
   db.prepare('UPDATE checkins SET expires_at = ?').run(Date.now())
   db.close()
   await a.nav('Home')
-  await a.page.locator('.tile').waitFor({ state: 'detached', timeout: 15_000 })
+  await a.page.locator('.figure').waitFor({ state: 'detached', timeout: 15_000 })
   await a.page.getByRole('button', { name: 'Einchecken' }).waitFor()
   await b.page.getByRole('button', { name: 'Check in' }).waitFor({ timeout: 15_000 })
   // Time ran out, so both are asked how many it were. Nobody has to answer.
@@ -350,8 +372,7 @@ try {
   await b.page.getByText('Nobody visible outside').waitFor() // B's own check-in is not "someone"
   await a.page.getByText('Es ist jemand draußen').waitFor()
   await a.shot('hidden')
-  await b.shot('slide-out')
-  await b.slide('Slide to check out')
+  await b.leave()
   // The break is over: how many? Answering counts, and it asks once.
   await b.page.getByText('How many did you smoke?').waitFor()
   await b.shot('after-ask')
@@ -372,9 +393,16 @@ try {
   await b.tap('Check in')
   await b.page.getByRole('dialog').getByLabel('Everyone', { exact: true }).check()
   await b.slide('Slide to check in')
-  await b.page.locator('.card', { hasText: 'kippe is going for a smoke' }).getByText('You are already here.').waitFor()
+  await b.page.locator('.meet', { hasText: 'kippe is going for a smoke' }).getByText('You are already here.').waitFor()
   await b.shot('already-here')
-  await b.page.locator('.tile', { hasText: 'kippe' }).click()
+  // Folded out: who is here, and a clink from right there.
+  await b.page.locator('.now-bar .body').click()
+  await b.page.getByRole('dialog', { name: 'Right now' }).getByText('Now smoking').waitFor()
+  await b.page.locator('.full li', { hasText: 'kippe' }).getByRole('button', { name: 'Got a light?' }).waitFor()
+  await b.shot('bar-open')
+  await b.page.locator('.full header .round').first().click()
+  await b.page.locator('.full').waitFor({ state: 'detached' })
+  await b.page.locator('.figure', { hasText: 'kippe' }).click()
   await b.tap('Got a light?')
   await b.page.getByText(/^Waiting for kippe/).waitFor()
   await b.shot('clink-wait')
@@ -432,8 +460,8 @@ try {
   await b.shot('lighter-40c3')
   await b.tap('Save')
   await b.nav('Home')
-  for (const [x, out, skip] of [[a, 'Schieben zum Auschecken', 'Nicht zählen'], [b, 'Slide to check out', 'Do not count']]) {
-    await x.slide(out)
+  for (const [x, skip] of [[a, 'Nicht zählen'], [b, 'Do not count']]) {
+    await x.leave()
     await x.tap(skip)
   }
 
@@ -567,24 +595,25 @@ try {
   await a.page.getByRole('link', { name: 'Neuigkeiten', exact: true }).waitFor()
   await c.page.goto(ORIGIN + '/app/admin')
   // A plans an open meetup: C, who is not in the group, finds it on the home screen and joins.
-  await a.nav('Alarm')
+  await a.bell()
   await a.tap('Treffen planen')
   await a.page.getByRole('dialog').getByLabel('Alle', { exact: true }).check()
   await a.shot('plan-form')
+  await a.later()
   await a.tap('Gruppe einladen')
   await c.nav('Home')
   await c.tap('Alles klar') // the update, on its author's phone too
-  await c.page.getByText('Treffen in deiner Nähe').waitFor()
+  await c.page.getByText('kippe plant eine Raucherpause').waitFor()
   await c.shot('nearby')
   await c.tap('Komme')
   await c.page.getByText('Eine Person kommt mit').waitFor()
   // Still there while C is checked in, and A sees their own meetup on Home, without the button to cancel it.
   await c.tap('Einchecken')
   await c.slide('Schieben zum Einchecken')
-  await c.page.getByText('Schieben zum Auschecken').waitFor()
-  await c.page.getByText('Treffen in deiner Nähe').waitFor()
+  await c.page.getByRole('button', { name: 'Auschecken' }).waitFor()
+  await c.page.getByText('kippe plant eine Raucherpause').waitFor()
   await c.shot('nearby-checked-in')
-  await c.slide('Schieben zum Auschecken')
+  await c.leave()
   await c.tap('Nicht zählen')
   await a.nav('Home')
   await a.page.getByText('Dein Treffen').waitFor()
@@ -644,7 +673,7 @@ try {
   await b.page.getByRole('slider', { name: 'Slide to check in' }).waitFor()
   await b.slide('Slide to check in')
   await b.tap('Yes, I am')
-  await b.page.getByRole('heading', { name: 'Courtyard' }).waitFor()
+  await b.page.locator('.now-bar').getByText('Courtyard').waitFor()
   await a.nav('Map')
   await a.shot('areas-spots')
   // The same pages on a laptop.
@@ -673,7 +702,7 @@ try {
   await c.page.getByRole('button', { name: /Innenhof/ }).click()
   await c.tap('Von der Karte nehmen')
   await c.page.getByText('Ausgeblendet.').waitFor()
-  await b.page.getByRole('heading', { name: 'You are inside' }).waitFor()
+  await b.page.locator('.now-bar').getByText('You are inside').waitFor()
   // With every area gone, no page breaks, and new spots bring it all back.
   await c.page.setViewportSize({ width: 390, height: 844 })
   await c.tap('Alle von der Karte nehmen')
@@ -691,7 +720,7 @@ try {
     await c.shot('none-' + (path || 'now'))
   }
   await c.page.goto(ORIGIN + '/app/')
-  await c.page.locator('.mine button').first().click()
+  await c.page.locator('.now-bar .primary').click()
   await c.page.getByRole('dialog').getByText('kein Raucherbereich').waitFor()
   await c.shot('none-checkin')
   await c.page.setViewportSize({ width: 390, height: 844 })

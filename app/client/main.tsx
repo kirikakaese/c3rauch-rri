@@ -5,10 +5,13 @@ import { begin, go, type Ui, UiContext, useLive, useOutdated, useRoute } from '.
 import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
 import { LighterForm } from './designer.tsx'
 import { errorText, type Key, lang, setLang, t } from './i18n.ts'
-import { Admin, AfterSmoke, AlertPage, ClinkWatch, AreaLanding, Areas, CollectionPage, Goodbye, Group, Groups, Invite, MePage, News, isThere, Now, ProfilePage, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
+import { Admin, AfterSmoke, AlertPage, ClinkWatch, AreaLanding, Areas, CollectionPage, Goodbye, Group, Groups, Invite, MePage, News, Now, ProfilePage, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
 import { QrSheets } from './posters.tsx'
 import { MapEditor } from './spots.tsx'
 import { NumbersPage, StatusPage } from './status.tsx'
+import { NowBar } from './bar.tsx'
+import { isThere } from './now.ts'
+import { Tour } from './tour.tsx'
 import * as push from './push.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { Defs, Link, Logo, SplashScreen } from './ui.tsx'
@@ -45,7 +48,7 @@ function App() {
   const signedIn = !!live.state
   useEffect(() => { if (signedIn && push.enabled()) void push.subscribe().catch(() => {}) }, [signedIn])
   // Only when the home screen opens, so it never covers what someone is doing.
-  const [splash, setSplash] = useState<Splash>(null)
+  const [splash, setSplash] = useState<Splash>(null), [, setToured] = useState(0)
   // Also when an update arrives while the app is open: installed apps are rarely reloaded.
   const due = live.state?.splash ?? null, dueId = due && (due === 'welcome' ? due : due.id)
   useEffect(() => { if (signedIn && !codes && /^\/(signin|signup)?$/.test(path)) setSplash(due) }, [signedIn, codes, path, dueId])
@@ -89,6 +92,8 @@ function App() {
     if (path === '/admin/map' && live.state.me.role) return <MapEditor />
     return <><h1>{t('not_found')}</h1><Link to="/">{t('now')}</Link></>
   }
+  const home = /^\/(signin|signup)?$/.test(path)
+  const touring = signedIn && !codes && !due && !splash && !live.state!.closed && home && !localStorage.getItem('tour')
   const waiting = live.state?.alerts.filter(a => !a.mine && !a.myAnswer && !isThere(a, live.state!.checkin, Date.now())).length ?? 0
   return <UiContext.Provider value={{ run }}>
     {live.ready && !live.online && <p class="offline" role="status">{t('offline')}</p>}
@@ -99,14 +104,16 @@ function App() {
       <Link to="/privacy">{t('privacy')}</Link><Link to="/status">{t('status')}</Link><Link to="/numbers">{t('as_title')}</Link><a href="/impressum.html">{t('legal')}</a><a href="/datenschutz.html">{t('legal_privacy')}</a>
       {!signedIn && <button class="plain" onClick={() => { setLang(lang === 'de' ? 'en' : 'de'); go(path, true); setToast(null); void begin() }}>{lang === 'de' ? 'English' : 'Deutsch'}</button>}
     </footer>
-    {signedIn && !codes && <nav aria-label="Kippr"><Logo />{([['now', 'flame'], ['areas', 'map'], ['alert', 'alarm'], ['groups', 'users'], ['stats', 'chart'], ['me', 'user']] as [Key, IconName][]).filter(([k]) => !live.state!.closed || /^(now|stats|me)$/.test(k)).map(([k, icon]) => {
+    {signedIn && !codes && <nav aria-label="Kippr"><Logo />{([['now', 'flame'], ['areas', 'map'], ['groups', 'users'], ['stats', 'chart'], ['me', 'user']] as [Key, IconName][]).filter(([k]) => !live.state!.closed || /^(now|stats|me)$/.test(k)).map(([k, icon]) => {
       const to = k === 'now' ? '/' : '/' + k
-      return <Link key={k} class={'to-' + k} to={to} current={k === 'now' ? /^\/(signin|signup)?$/.test(path) : path.startsWith(to)}><Icon name={icon} size={22} /><span>{t(k)}</span>{k === 'now' && waiting > 0 && <b class="badge">{waiting}</b>}</Link>
+      return <Link key={k} class={'to-' + k} to={to} current={k === 'now' ? /^\/(signin|signup|alert)?$/.test(path) : path.startsWith(to)}><Icon name={icon} size={22} /><span>{t(k)}</span>{k === 'now' && waiting > 0 && <b class="badge">{waiting}</b>}</Link>
     })}</nav>}
+    {signedIn && !codes && !live.state!.closed && <NowBar path={home ? '/' : path} />}
     <div class="toasts" role="status" popover="manual" ref={toastBox}>{toast && <div class="toast"><span>{toast.text}</span>{toast.retry
       ? <button onClick={toast.retry}>{t('retry')}</button> : <button class="plain" onClick={() => setToast(null)}>{t('close')}</button>}</div>}</div>
     {splash && live.state && <SplashScreen splash={splash} onClose={() => setSplash(null)} />}
-    {live.state && !codes && !splash && <><AfterSmoke /><ClinkWatch /></>}
+    {live.state && !codes && !splash && !touring && <><AfterSmoke /><ClinkWatch /></>}
+    {touring && <Tour onClose={() => { localStorage.setItem('tour', '1'); setToured(n => n + 1) }} />}
     {reauth && live.state && <Reauth onDone={reauth} onClose={() => setReauth(null)} />}
   </UiContext.Provider>
 }
