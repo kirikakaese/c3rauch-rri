@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { randomUUID } from 'node:crypto'
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { designText, isDrawing, parseDesign, SPECIAL, widened } from '../shared/lighter.ts'
+import { designText, isDrawing, lighterFor, parseDesign, SPECIAL, widened } from '../shared/lighter.ts'
 import { ALL_TAGS, ANSWERS, DURATIONS, EVENT_DAYS, EVENT_END, MAP, MAX_TAGS, type Status, VISIBILITIES } from '../shared/model.ts'
 import { authRoutes, findSession, leaveGroup, requireFresh } from './auth.ts'
 import { Busy, token } from './crypto.ts'
@@ -253,7 +253,12 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       }))
     }
     const met = !!db.get('SELECT 1 FROM users a JOIN users b ON a.collect = 1 AND b.collect = 1 WHERE a.id = ? AND b.id = ?', u.id, to)
-    if (met) db.run('INSERT OR IGNORE INTO met VALUES (?,?),(?,?)', u.id, to, to, u.id)
+    if (met) db.tx(() => {
+      // As it looks right now: their folder keeps every design we clinked with.
+      const skin = (r: Row) => designText(parseDesign(r.lighter) ?? lighterFor(r.handle))
+      db.run('INSERT OR IGNORE INTO met VALUES (?,?),(?,?)', u.id, to, to, u.id)
+      db.run('INSERT OR IGNORE INTO skins VALUES (?,?,?),(?,?,?)', u.id, to, skin(db.get('SELECT handle, lighter FROM users WHERE id = ?', to)!), to, u.id, skin(u))
+    })
     changed()
     return c.json({ met })
   })
@@ -685,7 +690,9 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   })
   // Keeps the colours: only the drawing goes.
   api.delete('/admin/users/:id/drawing', c => {
-    const id = c.req.param('id'), d = parseDesign(db.get('SELECT lighter FROM users WHERE id = ?', id)?.lighter ?? '')
+    const id = c.req.param('id')
+    for (const s of db.all('SELECT DISTINCT lighter FROM skins WHERE other_id = ?', id)) if (isDrawing(parseDesign(s.lighter)?.art ?? '')) db.run('DELETE FROM skins WHERE other_id = ? AND lighter = ?', id, s.lighter)
+    const d = parseDesign(db.get('SELECT lighter FROM users WHERE id = ?', id)?.lighter ?? '')
     if (d && isDrawing(d.art)) {
       db.run('UPDATE users SET lighter = ? WHERE id = ?', designText({ ...d, art: 'plain' }), id)
       notify(null, [id], r => r.lang === 'en'

@@ -44,13 +44,12 @@ export function Welcome({ onUp, onIn }: { onUp?: () => void; onIn?: () => void }
 export function SignUp({ onCodes }: { onCodes: (c: string[]) => void }) {
   const { run } = useUi()
   const [method, setMethod] = useState('passkey'), [handle, setHandle] = useState(''), [password, setPassword] = useState(''), [adult, setAdult] = useState(false)
-  const [secret, setSecret] = useState<Secret | null>(null), [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(false)
   const act = async (f: () => Promise<unknown>) => { setBusy(true); await run(f); setBusy(false) }
-  if (secret) return <TotpSetup s={secret} onCode={code => act(async () => onCodes((await api('POST', '/signup/password/confirm', { flow: secret.flow, code, lang })).codes))} />
   return <form onSubmit={e => {
     e.preventDefault()
     void act(async () => {
-      if (method === 'password') return setSecret(await api('POST', '/signup/password', { handle, password, adult }))
+      if (method === 'password') return onCodes((await api('POST', '/signup/password', { handle, password, adult, lang })).codes)
       const { flow, options } = await api('POST', '/signup/passkey/options', { handle, adult })
       onCodes((await api('POST', '/signup/passkey/verify', { flow, response: await register(options), lang })).codes)
     })
@@ -60,7 +59,7 @@ export function SignUp({ onCodes }: { onCodes: (c: string[]) => void }) {
     <Choice legend={t('method')} value={method} onChange={setMethod} options={METHODS()} />
     {method === 'password' && <Field label={t('password')} hint={t('password_hint')}><input name="password" type="password" required minLength={12} maxLength={256} autocomplete="new-password" value={password} onInput={e => setPassword(e.currentTarget.value)} /></Field>}
     <label class="check"><input type="checkbox" required checked={adult} onChange={e => setAdult(e.currentTarget.checked)} /><span>{t('adult')}</span></label>
-    <button class="primary" disabled={busy}>{t(method === 'password' ? 'next' : 'sign_up')}</button>
+    <button class="primary" disabled={busy}>{t('sign_up')}</button>
     <Link class="button plain" to="/signin">{t('sign_in')}</Link>
   </form>
 }
@@ -86,21 +85,23 @@ export function SignIn() {
     {method !== 'passkey' && <Field label={t('handle')}><input name="username" required maxLength={24} autocomplete="username" autocapitalize="none" spellcheck={false} value={handle} onInput={e => setHandle(e.currentTarget.value.trim())} /></Field>}
     {method === 'password' && <Field label={t('password')}><input name="password" type="password" required maxLength={256} autocomplete="current-password" value={password} onInput={e => setPassword(e.currentTarget.value)} /></Field>}
     {method !== 'passkey' && <Field label={t(method === 'password' ? 'code_any' : 'recovery_code')} hint={method === 'recovery' ? `${t('password_account_hint')} ${t('recovery_hint')}` : undefined}>
-      <input name="code" required maxLength={40} autocomplete="one-time-code" autocapitalize="none" value={code} onInput={e => setCode(e.currentTarget.value)} /></Field>}
+      <input name="code" required={method === 'recovery'} maxLength={40} autocomplete="one-time-code" autocapitalize="none" value={code} onInput={e => setCode(e.currentTarget.value)} /></Field>}
     <button class="primary" disabled={busy}>{t('sign_in')}</button>
     <Link class="button plain" to="/signup">{t('sign_up')}</Link>
   </form>
 }
 
 export function Reauth({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
-  const { run } = useUi(), hasPassword = useLive().state!.me.hasPassword, [code, setCode] = useState('')
+  const { run } = useUi(), { hasPassword, hasTotp } = useLive().state!.me, [code, setCode] = useState(''), [password, setPassword] = useState('')
   return <Dialog title={t('reauth')} onClose={onClose}>
     <button class="primary wide" onClick={() => run(async () => {
       const { flow, options } = await api('POST', '/account/reauth/options', {})
       await api('POST', '/account/reauth/passkey', { flow, response: await passkey(options) })
       onDone()
     })}>{t('reauth_passkey')}</button>
-    {hasPassword && <form onSubmit={e => { e.preventDefault(); void run(async () => { await api('POST', '/account/reauth/totp', { code }); onDone() }) }}>
+    {hasPassword && !hasTotp && <form onSubmit={e => { e.preventDefault(); void run(async () => { await api('POST', '/account/reauth/password', { password }); onDone() }) }}>
+      <Field label={t('password')}><input type="password" required maxLength={256} autocomplete="current-password" value={password} onInput={e => setPassword(e.currentTarget.value)} /></Field><button>{t('reauth_password')}</button></form>}
+    {hasTotp && <form onSubmit={e => { e.preventDefault(); void run(async () => { await api('POST', '/account/reauth/totp', { code }); onDone() }) }}>
       <CodeInput value={code} onInput={setCode} /><button>{t('confirm_code')}</button></form>}
   </Dialog>
 }
@@ -125,7 +126,10 @@ export function Security() {
       }, t('saved'))}>{t('passkey_add')}</button></section>
     {me.hasPassword && <section class="card"><h2>{t('password_change')}</h2><form class="inline" onSubmit={e => { e.preventDefault(); void act(async () => { await api('POST', '/account/password', { password }); setPassword('') }, t('saved')) }}>
       <Field label={t('new_password')} hint={t('password_hint')}><input type="password" required minLength={12} maxLength={256} autocomplete="new-password" value={password} onInput={e => setPassword(e.currentTarget.value)} /></Field><button>{t('save')}</button></form>
-      <button onClick={() => run(async () => setSecret(await api('POST', '/account/totp', {})))}>{t('totp_change')}</button></section>}
+    </section>}
+    {me.hasPassword && <section class="card"><h2>{t('totp')}</h2><p class="hint">{t(me.hasTotp ? 'totp_is_on' : 'totp_is_off')}</p>
+      <button onClick={() => run(async () => setSecret(await api('POST', '/account/totp', {})))}>{t(me.hasTotp ? 'totp_change' : 'totp_on')}</button>
+      {me.hasTotp && <button class="plain" onClick={() => confirm(t('totp_off_confirm')) && void act(() => api('DELETE', '/account/totp'), t('saved'))}>{t('totp_off')}</button>}</section>}
     <section class="card"><h2>{t('codes_left', { n: info.codesLeft })}</h2><button onClick={() => act(async () => setCodes((await api('POST', '/account/recovery', {})).codes))}>{t('codes_new')}</button></section>
     <section class="card"><h2>{t('sessions')}</h2><ul class="list">{info.sessions.map(s => <li><div><b>{s.label}</b><p class="muted">{s.current ? t('this_device') : t('since', { date: date(s.createdAt) })}</p></div>
       {!s.current && <button onClick={() => act(() => api('DELETE', '/account/sessions/' + s.id))}>{t('sign_out_device')}</button>}</li>)}</ul></section>

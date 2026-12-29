@@ -51,5 +51,11 @@
     "- Lost your lighter? Ask everyone at the spot, at the bottom of Home. Whoever has it taps \"I have it\".",
     "- The Robert Rauch-Institut now reports every evening, in News and on its website. Real numbers, fake institute.",
     "- For everyone who was here: a 40C3 design for your lighter and an \"I was there\" stamp on your profile."
+  ] },
+  { "version": "2.5", "title": "Folders full of lighters", "body": [
+    "- Everyone you clink with now gets a folder in your collection. They show up with a new lighter design? Clink again and it goes in too.",
+    "- Start collecting right when you clink, no need to look for it under Me. Both of you have to take part.",
+    "- 2FA is now optional. A password is enough to sign up.",
+    "- Already using 2FA? It stays on. You can turn it off under Me, Sign-in and security."
   ] }
 ]

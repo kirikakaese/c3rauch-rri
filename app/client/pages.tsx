@@ -123,15 +123,18 @@ export function Goodbye() {
 
 /** The lighters of everyone I clinked with. */
 export function CollectionPage() {
-  const { run } = useUi(), [c, setC] = useState<Collection | null>(null), { closed } = useState$()
+  const { run } = useUi(), [c, setC] = useState<Collection | null>(null), { closed } = useState$(), [open, setOpen] = useState<Collection['met'][number] | null>(null)
   useEffect(() => { void run(async () => setC(await api('GET', '/collection'))) }, [])
   const turn = (on: boolean) => run(async () => setC(await api('PUT', '/me/collect', { on })))
   return <><header class="top"><Link class="round" to="/me" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('coll')}</h1></header>
     {!c ? <p>{t('loading')}</p> : !c.on ? <><p>{t('coll_what')}</p><p class="hint">{t('coll_consent')}</p><button class="primary wide" onClick={() => turn(true)}>{t('coll_on')}</button></> : <>
-      <section class="card count"><p><b>{c.met.length}</b> {t('coll_of', { n: c.total })}</p></section>
-      {c.met.length ? <ul class="grid">{c.met.map(p => <li key={p.id}><button class="tile lit" onClick={() => go('/p/' + p.id)}><Lighter of={p} /><b>{p.handle}</b><RoleTag of={p} /></button></li>)}</ul>
+      <section class="card count"><p><b>{c.met.length}</b> {t('coll_of', { n: c.total })}</p><p>{t('coll_skins', { n: c.met.reduce((n, p) => n + p.skins.length, 0) })}</p></section>
+      {c.met.length ? <ul class="grid folders">{c.met.map(p => <li key={p.id}><button class="folder" onClick={() => setOpen(p)}><b>{p.handle}</b>
+        <span>{p.skins.slice(0, 3).reverse().map(s => <Lighter key={s} of={{ handle: p.handle, lighter: s }} />)}</span><small>{t(p.skins.length === 1 ? 'coll_one' : 'coll_n', { n: p.skins.length })}</small></button></li>)}</ul>
         : <p class="empty">{t(closed ? 'coll_none' : 'coll_empty')}</p>}
-      <button class="plain wide" onClick={() => confirm(t('coll_off_confirm')) && void turn(false)}>{t('coll_off')}</button></>}</>
+      <button class="plain wide" onClick={() => confirm(t('coll_off_confirm')) && void turn(false)}>{t('coll_off')}</button></>}
+    {open && <Dialog title={open.handle} onClose={() => setOpen(null)}><ul class="skins">{open.skins.map(s => <li key={s}><Lighter of={{ handle: open.handle, lighter: s }} lit fuel={1} /></li>)}</ul>
+      <p class="hint">{t('coll_more')}</p><button class="primary wide" onClick={() => go('/p/' + open.id)}>{t('coll_profile')}</button></Dialog>}</>
 }
 
 export function Now() {
@@ -509,13 +512,20 @@ export function ProfilePage({ id }: { id: string }) {
 }
 
 /** Two lighters meet, on both phones. */
-function Clink({ who, sent, met, onClose }: { who: Profile; sent?: boolean; met: boolean; onClose: () => void }) {
+function Clink({ who, sent, met: known, onClose }: { who: Profile; sent?: boolean; met: boolean; onClose: () => void }) {
   const { me, people } = useState$(), { run } = useUi(), back = !sent && people.find(p => p.id === who.id && !p.clinked)
+  const [met, setMet] = useState(known), [busy, setBusy] = useState(false)
+  const join = async () => {
+    setBusy(true)
+    await run(async () => { await api('PUT', '/me/collect', { on: true }); setMet((await api('POST', '/clink', { userId: who.id })).met) })
+    setBusy(false)
+  }
   useEffect(() => { navigator.vibrate?.([1, 1050, 60, 420, 140]) /* on the two hits */ }, [])
   return <Dialog title={t('clink_title')} onClose={onClose}>
     <div class="clink" aria-hidden="true"><Lighter of={me} lit fuel={1} /><Lighter of={who} lit fuel={1} /><Art svg={star} /></div>
     <p>{t(sent ? 'clink_you' : 'clink_them', { who: who.handle })}</p>
-    {met ? <p><b>{t('coll_added', { who: who.handle })}</b></p> : !me.collect && <p class="hint"><Link to="/me/collection">{t('coll_offer')}</Link></p>}
+    {met ? <p><b>{t('coll_added', { who: who.handle })}</b></p> : me.collect ? <p class="hint">{t('coll_waits', { who: who.handle })}</p>
+      : <><button class="wide" disabled={busy} onClick={join}><Icon name="book" />{t(back ? 'coll_join_back' : 'coll_join')}</button><p class="hint">{t('coll_consent')}</p></>}
     {back ? <button class="primary wide" onClick={async () => { if (await run(() => api('POST', '/clink', { userId: who.id }))) onClose() }}>{t('clink_back')}</button>
       : <button class="primary wide" onClick={onClose}>{t('clink_ok')}</button>}
   </Dialog>

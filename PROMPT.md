@@ -19,10 +19,10 @@ The parody institute website already exists in `site/`. Kippr is served from the
 Two ways to sign in. No email, no phone number, no real name, no third-party login.
 
 - **Passkey** (WebAuthn): username plus passkey, user verification required, discoverable credentials so sign-in needs no typing. A passkey counts as both factors.
-- **Username and password plus TOTP**: password of at least 12 characters, TOTP mandatory. The account becomes active only after one valid code is entered.
-- Issue 10 single-use recovery codes at sign-up, shown once and stored hashed. One code replaces the lost passkey or TOTP device. For a password account the password is still required. State plainly that there is no other recovery.
+- **Username and password**: password of at least 12 characters. TOTP is optional and can be turned on and off in the settings; once on, every password sign-in needs a code.
+- Issue 10 single-use recovery codes at sign-up, shown once and stored hashed. One code replaces the lost passkey or TOTP device. With TOTP on, the password is still required. State plainly that there is no other recovery.
 - A signed-in user can add passkeys, remove one (never the last sign-in method), change the password, list and revoke sessions, and delete the account.
-- Require a fresh passkey or TOTP check before changing sign-in methods, regenerating recovery codes or deleting the account.
+- Require a fresh passkey, TOTP or (without TOTP) password check before changing sign-in methods, regenerating recovery codes or deleting the account.
 - Sign-up asks for confirmation of being 18 or older. Store only the confirmation, not a birth date.
 
 ### Profile
@@ -88,7 +88,7 @@ The home screen: a grid of people who are checked in and visible to you, with ha
 
 ### Pages
 
-Home (who is outside right now), Areas, Alert, Groups, Stats (own cigarettes per day, tapped by hand or in the popup that asks when a check-in ends, stored as a number per day; sums of everyone only from 3 people; an opt-in Wrapped opens on 30 December 18:00 with totals per area, alerts and "Coming!", never times; meetup totals; an opt-in leaderboard by meetups or cigarettes), Me, plus an opt-in lighter collection (who you clinked with, no time), "Lost your lighter?" (one hour, only people checked in at that spot), the Wrapped as a picture drawn on the phone, a daily institute bulletin from totals of at least 3 people (News and website), a badge and lighter design for everyone who signed up before 31 December 2026, an admin switch that ends the event (goodbye page, Wrapped opens, nothing new starts), sign-up, sign-in, public invite and QR landing pages, admin, and a short "what we store" page. Bottom navigation on phones; on laptops a side menu, wider pages, and the map next to its list. German and English, chosen from the browser and changeable. A footer link to the institute's Impressum and Datenschutz.
+Home (who is outside right now), Areas, Alert, Groups, Stats (own cigarettes per day, tapped by hand or in the popup that asks when a check-in ends, stored as a number per day; sums of everyone only from 3 people; an opt-in Wrapped opens on 30 December 18:00 with totals per area, alerts and "Coming!", never times; meetup totals; an opt-in leaderboard by meetups or cigarettes), Me, plus an opt-in lighter collection (a folder per person with every lighter design they had when you clinked, no time), "Lost your lighter?" (one hour, only people checked in at that spot), the Wrapped as a picture drawn on the phone, a daily institute bulletin from totals of at least 3 people (News and website), a badge and lighter design for everyone who signed up before 31 December 2026, an admin switch that ends the event (goodbye page, Wrapped opens, nothing new starts), sign-up, sign-in, public invite and QR landing pages, admin, and a short "what we store" page. Bottom navigation on phones; on laptops a side menu, wider pages, and the map next to its list. German and English, chosen from the browser and changeable. A footer link to the institute's Impressum and Datenschutz.
 
 ## Venue map
 
@@ -156,7 +156,7 @@ One-to-one chat with expiry, photos with moderation, lost-and-found for lighters
 Automated:
 
 - TOTP vectors, replayed code rejected, recovery code works exactly once
-- Password sign-in without a TOTP code never creates a session
+- With TOTP on, password sign-in without a code never creates a session
 - Visibility matrix: everyone, groups only, count only, each against stranger, group member and blocked person, for the grid **and** the event stream
 - Expired check-ins disappear without the cleanup job running
 - Alert reaches unmuted members only, and the 5-minute limit holds under parallel requests

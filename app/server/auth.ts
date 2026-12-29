@@ -16,7 +16,7 @@ const SESSION_MS = 30 * 86400_000
 const FRESH_MS = 5 * 60_000
 const HANDLE = /^[A-Za-z0-9_.-]{2,24}$/
 
-type Flow = { kind: string; until: number; tries: number; userId: string; challenge?: string; handle?: string; hash?: Buffer; secret?: Buffer }
+type Flow = { kind: string; until: number; tries: number; userId: string; challenge?: string; handle?: string; secret?: Buffer }
 
 export function createSession(db: Db, userId: string, label: string) {
   const t = token(), now = Date.now()
@@ -148,22 +148,13 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
     limit('signup:' + clientIp(c, cfg), 200, 60)
     const b = await body(c), handle = newHandle(b)
     if (typeof b.password !== 'string' || [...b.password].length < 12 || b.password.length > 256) throw new Fail(400, 'weak_password')
-    const hash = await hashPassword(b.password), secret = randomBytes(20)
-    return c.json({ flow: start({ kind: 'signup-pw', userId: randomUUID(), handle, hash, secret }), ...otpauth(handle, secret) })
-  })
-  app.post('/signup/password/confirm', async c => {
-    const b = await body(c), f = peek(b.flow, 'signup-pw')
-    if (++f.tries > 10) { flows.delete(b.flow as string); throw new Fail(400, 'expired') }
-    const step = matchTotp(f.secret!, String(b.code))
-    if (step === null) throw new Fail(400, 'wrong_code')
+    const hash = await hashPassword(b.password), id = randomUUID()
     const codes = db.tx(() => {
-      createUser(f.userId, f.handle!, b.lang)
-      db.run('UPDATE users SET password_hash = ?, totp_secret = ?, totp_last_step = ? WHERE id = ?',
-        f.hash!, encrypt(cfg.key, f.secret!, f.userId), step, f.userId)
-      return newRecoveryCodes(db, f.userId)
+      createUser(id, handle, b.lang)
+      db.run('UPDATE users SET password_hash = ? WHERE id = ?', hash, id)
+      return newRecoveryCodes(db, id)
     })
-    flows.delete(b.flow as string)
-    signIn(c, f.userId)
+    signIn(c, id)
     return c.json({ codes })
   })
   const otpauth = (handle: string, secret: Buffer) => ({
@@ -190,7 +181,7 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
     signIn(c, id)
     return c.json({ ok: true })
   })
-  // `code` is a TOTP code or a recovery code. Accounts without a password sign in here with a recovery code alone.
+  // `code` is a TOTP code or a recovery code. Without 2FA it is not needed, and a recovery code alone also signs in.
   app.post('/signin/password', async c => {
     const b = await body(c), handle = text(b.handle, 24), code = text(b.code, 40)
     const password = typeof b.password === 'string' ? b.password.slice(0, 256) : ''
@@ -205,7 +196,7 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
     const user = db.get('SELECT * FROM users WHERE handle = ?', handle)
     if (!user || !stored) throw new Fail(401, 'signin_failed')
     const second = () => useTotp(db, cfg, user, code) || useRecovery(db, user, code)
-    if (!(user.password_hash ? passwordOk && second() : useRecovery(db, user, code))) throw new Fail(401, 'signin_failed')
+    if (!(user.totp_secret ? passwordOk && second() : user.password_hash && passwordOk || useRecovery(db, user, code))) throw new Fail(401, 'signin_failed')
     if (user.suspended) throw new Fail(403, 'suspended')
     signIn(c, user.id)
     return c.json({ ok: true })
@@ -239,6 +230,13 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
   app.post('/account/reauth/totp', async c => {
     limit('reauth:' + c.get('user').id, 10, 10)
     if (!useTotp(db, cfg, c.get('user'), text((await body(c)).code, 10))) throw new Fail(400, 'wrong_code')
+    return refresh(c)
+  })
+  // Only without 2FA: with it, the password alone is not enough.
+  app.post('/account/reauth/password', async c => {
+    const u = c.get('user'), { password } = await body(c)
+    limit('reauth:' + u.id, 10, 10)
+    if (u.totp_secret || !u.password_hash || !await checkPassword(typeof password === 'string' ? password.slice(0, 256) : '', u.password_hash)) throw new Fail(400, 'wrong_password')
     return refresh(c)
   })
   app.post('/account/passkeys/options', async c => {
@@ -286,6 +284,11 @@ export function authRoutes({ db, cfg, limit, changed, leaving }: Deps, requireUs
     if (step === null) throw new Fail(400, 'wrong_code')
     flows.delete(b.flow as string)
     db.run('UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ?', encrypt(cfg.key, f.secret!, u.id), step, u.id)
+    return c.json({ ok: true })
+  })
+  app.delete('/account/totp', c => {
+    requireFresh(c)
+    db.run('UPDATE users SET totp_secret = NULL, totp_last_step = 0 WHERE id = ?', c.get('user').id)
     return c.json({ ok: true })
   })
   app.post('/account/recovery', c => {

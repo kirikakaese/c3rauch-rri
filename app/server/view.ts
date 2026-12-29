@@ -167,7 +167,9 @@ export function wrapped(db: Db, userId: string, base: Area[]): Wrapped {
 
 /** Lighters of the people someone clinked with. Whoever blocked them or got suspended is left out. */
 export function collection(db: Db, id: string): Collection {
-  const met = db.all(`SELECT ${FIELDS} FROM met m JOIN users u ON u.id = m.other_id WHERE ${REACHABLE} AND m.user_id = ? ORDER BY m.rowid DESC`, id, id, id).map(r => profile(r, false))
+  const met = db.all(`SELECT ${FIELDS} FROM met m JOIN users u ON u.id = m.other_id WHERE ${REACHABLE} AND m.user_id = ? ORDER BY m.rowid DESC`, id, id, id)
+    .map(r => ({ ...profile(r, false), skins: db.all('SELECT lighter FROM skins WHERE user_id = ? AND other_id = ? ORDER BY rowid DESC', id, r.id).map(s => s.lighter as string) }))
+    .map(p => p.skins.length ? p : { ...p, skins: [p.lighter] }) // met before designs were kept
   return { on: !!db.get('SELECT 1 FROM users WHERE id = ? AND collect = 1', id), met,
     total: Math.max(met.length, db.get('SELECT count(*) n FROM users WHERE collect = 1 AND suspended = 0 AND id <> ?', id)!.n) }
 }
@@ -282,7 +284,7 @@ export function state(db: Db, me: Row, shared: ReturnType<typeof common>): State
 
 export const toMe = (u: Row): Me => ({
   ...profile(u, true), lang: u.lang, quietUntil: u.quiet_until, lastVisibility: u.last_visibility,
-  hasPassword: u.password_hash !== null, collect: !!u.collect,
+  hasPassword: u.password_hash !== null, hasTotp: u.totp_secret !== null, collect: !!u.collect,
 })
 
 /** All totals, as the moderators see them. Counts only: no names, and the cigarettes follow the same rule of 3 as everywhere. */

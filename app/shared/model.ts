@@ -38,7 +38,7 @@ export type Profile = {
   /** Was at the 40C3. */ was40c3: boolean
 }
 export type Me = Profile & {
-  lang: string; quietUntil: number; lastVisibility: Visibility; hasPassword: boolean; collect: boolean
+  lang: string; quietUntil: number; lastVisibility: Visibility; hasPassword: boolean; hasTotp: boolean; collect: boolean
 }
 /** `all` is what everybody counted together, null while fewer than 3 people did. */
 /** Meetups count once they start and somebody else is coming. `most` is the largest round. */
@@ -52,7 +52,7 @@ export const EVENT_END = Date.parse('2026-12-31T00:00:00+01:00')
 export const EVENT_DAYS = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30']
 export type Wrapped = { days: { day: string; n: number }[]; all: number | null; spot: { area: string; n: number } | null; checkins: number; alerts: number; coming: number; meets: number; met: number }
 /** Lighters of the people someone clinked with, out of all who collect. */
-export type Collection = { on: boolean; total: number; met: Profile[] }
+export type Collection = { on: boolean; total: number; met: (Profile & { /** Every design they had when we clinked, the latest first. */ skins: string[] })[] }
 /** A lighter someone misses. `who` is the owner, or for the owner whoever found it. */
 export type Lost = { id: string; area: string; mine: boolean; who: Profile | null }
 export type Checkin = { id: string; area: string; kind: 'here' | 'soon'; visibility: Visibility; expiresAt: number }

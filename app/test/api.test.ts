@@ -70,7 +70,7 @@ const unbase32 = (s: string) => {
   return Buffer.from(bits.match(/.{8}/g)!.map(b => parseInt(b, 2)))
 }
 
-test('password account: TOTP is mandatory, codes work once', async () => {
+test('password account: TOTP is optional, but once on nothing works without it', async () => {
   const { db, call } = setup(['boss'])
   const post = (path: string, json: unknown) => call('', 'POST', path, json)
   const password = 'correct horse battery'
@@ -78,13 +78,21 @@ test('password account: TOTP is mandatory, codes work once', async () => {
   assert.equal((await post('/signup/password', { handle: 'ada', password })).body.error, 'adults_only')
   assert.equal((await post('/signup/password', { handle: 'ada', password: 'short', adult: true })).body.error, 'weak_password')
 
-  const s = (await post('/signup/password', { handle: 'ada', password, adult: true })).body
-  const secret = unbase32(s.secret), step = totpStep()
-  assert.equal(db.get('SELECT count(*) n FROM users')!.n, 0, 'inactive before the first valid code')
-  assert.equal((await post('/signup/password/confirm', { flow: s.flow, code: 'nope' })).status, 400)
-  const done = await post('/signup/password/confirm', { flow: s.flow, code: totp(secret, step) })
+  const done = await post('/signup/password', { handle: 'ada', password, adult: true })
   assert.equal(done.body.codes.length, 10)
-  assert.equal((await call(done.cookie, 'GET', '/state')).body.state.me.handle, 'ada')
+  const me = (method: string, path: string, json?: unknown) => call(done.cookie, method, path, json)
+  assert.equal((await me('GET', '/state')).body.state.me.hasTotp, false)
+  db.run('UPDATE sessions SET fresh_until = 0')
+  assert.equal((await me('POST', '/account/totp', {})).body.error, 'reauth')
+  assert.equal((await me('POST', '/account/reauth/password', { password: 'wrong' })).body.error, 'wrong_password')
+  assert.equal((await me('POST', '/account/reauth/password', { password })).status, 200)
+
+  const s = (await me('POST', '/account/totp', {})).body
+  const secret = unbase32(s.secret), step = totpStep()
+  assert.equal((await me('POST', '/account/totp/confirm', { flow: s.flow, code: 'nope' })).status, 400)
+  assert.equal((await me('POST', '/account/totp/confirm', { flow: s.flow, code: totp(secret, step) })).status, 200)
+  assert.equal((await me('POST', '/account/reauth/password', { password })).status, 400, 'with 2FA the password alone confirms nothing')
+  assert.equal((await post('/signin/password', { handle: 'ada', password: '', code: done.body.codes[1] })).status, 401, 'with 2FA a recovery code needs the password')
 
   const fails = await Promise.all([
     post('/signin/password', { handle: 'ada', password, code: '' }),
@@ -99,6 +107,19 @@ test('password account: TOTP is mandatory, codes work once', async () => {
   assert.deepEqual((await Promise.all([post('/signin/password', fine), post('/signin/password', fine)])).map(r => r.status).sort(), [200, 401], 'parallel replay')
   assert.equal((await post('/signin/password', { handle: 'ada', password, code: done.body.codes[0].toLowerCase() })).status, 200)
   assert.equal((await post('/signin/password', { handle: 'ada', password, code: done.body.codes[0] })).status, 401)
+  db.run('UPDATE sessions SET fresh_until = 0')
+  assert.equal((await me('DELETE', '/account/totp')).body.error, 'reauth')
+  db.run('UPDATE sessions SET fresh_until = ?', Date.now() + 1e6)
+  assert.equal((await me('DELETE', '/account/totp')).status, 200)
+  assert.equal((await me('GET', '/state')).body.state.me.hasTotp, false)
+})
+
+test('password without 2FA: signs in alone, and a recovery code replaces a forgotten one', async () => {
+  const { call } = setup(), password = 'correct horse battery'
+  const { codes } = (await call('', 'POST', '/signup/password', { handle: 'ada', password, adult: true })).body
+  const tries = [[password, '', 200], ['wrong', '', 401], ['', '', 401], ['', codes[0], 200], ['', codes[0], 401], [password, 'ignored', 200]]
+  for (const [p, code, status] of tries) assert.equal((await call('', 'POST', '/signin/password', { handle: 'ada', password: p, code })).status, status, `${p} ${code}`)
+  assert.equal((await call('', 'POST', '/signup/password', { handle: 'Ada', password, adult: true })).body.error, 'handle_taken')
 })
 
 test('passkey account can use a recovery code once, and never loses its last method', async () => {
@@ -110,7 +131,7 @@ test('passkey account can use a recovery code once, and never loses its last met
   assert.equal((await call('', 'POST', '/signin/password', { handle: 'ada', code })).status, 401)
   assert.equal((await u.do('DELETE', '/account/passkeys/k')).body.error, 'last_method')
   db.run('UPDATE sessions SET fresh_until = 0')
-  for (const [m, p] of [['DELETE', '/account/me'], ['POST', '/account/recovery'], ['POST', '/account/passkeys/options'], ['DELETE', '/account/passkeys/k'], ['POST', '/account/password'], ['POST', '/account/totp']] as const)
+  for (const [m, p] of [['DELETE', '/account/me'], ['POST', '/account/recovery'], ['POST', '/account/passkeys/options'], ['DELETE', '/account/passkeys/k'], ['POST', '/account/password'], ['POST', '/account/totp'], ['DELETE', '/account/totp']] as const)
     assert.equal((await u.do(m, p, m === 'POST' ? {} : undefined)).body.error, 'reauth', p)
 })
 
@@ -851,4 +872,26 @@ test('closing the event: only by the admin, ends everything that runs, opens the
   assert.equal((await a.do('POST', '/smokes', { n: 1 })).status, 200)
   await boss.do('PUT', '/admin/closed', { on: false })
   assert.equal((await here(a)).status, 200)
+})
+
+test('collection folders: every design once, on both sides, and a removed drawing goes from them too', async () => {
+  const { user, here, db } = setup(['boss']), a = user('a1'), b = user('b1'), boss = user('boss')
+  for (const u of [a, b]) { await here(u); await u.do('PUT', '/me/collect', { on: true }) }
+  const clink = () => a.do('POST', '/clink', { userId: b.id })
+  const skins = async (u: typeof a) => (await u.do('GET', '/collection')).body.met[0].skins as string[]
+  const wear = (art: string) => b.do('PUT', '/me/lighter', { lighter: designText({ ...lighterFor('b1'), art }) })
+  await clink(); await clink()
+  assert.deepEqual(await skins(a), [designText(lighterFor('b1'))])
+  await wear('40c3'); await clink()
+  const drawn = '1' + BLANK.slice(1)
+  assert.equal((await wear(drawn)).status, 200); await clink()
+  assert.deepEqual((await skins(a)).map(s => parseDesign(s)!.art), [drawn, '40c3', lighterFor('b1').art])
+  assert.deepEqual(await skins(b), [designText(lighterFor('a1'))])
+  assert.equal((await boss.do('DELETE', `/admin/users/${b.id}/drawing`)).status, 200)
+  assert.deepEqual((await skins(a)).map(s => parseDesign(s)!.art), ['40c3', lighterFor('b1').art])
+  db.run('DELETE FROM skins')
+  assert.equal((await skins(a)).length, 1, 'people met before there were folders')
+  await clink()
+  await b.do('PUT', '/me/collect', { on: false })
+  assert.equal(db.get('SELECT count(*) n FROM skins')!.n, 0)
 })
