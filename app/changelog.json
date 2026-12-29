@@ -110,5 +110,8 @@
   ] },
   { "version": "3.2", "title": "Wait for tomorrow...", "body": [
     "Your Wrapped opens on 30 December at 18:00."
+  ] },
+  { "version": "3.2.1", "title": "In 5 minutes, right in the check-in", "body": [
+    "- Not outside yet? In the check-in sheet you can now pick \"Now\" or \"In 5 minutes\", everywhere you check in from, also on the map."
   ] }
 ]

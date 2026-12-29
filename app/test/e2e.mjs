@@ -211,6 +211,15 @@ try {
   await a.tap('Einchecken')
   assert.ok(await a.page.getByRole('dialog').getByLabel('Alle', { exact: true }).isChecked(), 'new accounts start visible to everyone')
   await a.shot('checkin')
+  // Coming in 5 minutes is in the same sheet: nothing to slide and no duration.
+  await a.page.getByLabel('In 5 Minuten').check()
+  assert.equal(await a.page.getByRole('slider', { name: 'Schieben zum Einchecken' }).count(), 0)
+  assert.equal(await a.page.getByLabel('20 Min.').count(), 0)
+  await a.shot('checkin-soon')
+  await a.tap('Geh in 5 raus')
+  await a.page.locator('.now-bar.is-soon').waitFor()
+  await a.page.locator('.now-bar').getByRole('button', { name: 'Doch nicht' }).click()
+  await a.tap('Einchecken')
   // A tap on the far end is not a slide, and one let go halfway goes back.
   await a.page.waitForTimeout(300)
   const inBar = a.page.getByRole('slider', { name: 'Schieben zum Einchecken' }), rail = await inBar.boundingBox()

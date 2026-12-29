@@ -22,7 +22,7 @@ import { Art, AreaSelect, CheckinForm, Choice, designOf, Dialog, Field, fuelOf, 
 const useState$ = () => useLive().state!
 type Open = 'here' | 'soon' | null
 export const CheckinDialog = ({ kind, area, onClose }: { kind: Open; area?: string; onClose: () => void }) =>
-  kind && <Dialog title={t(kind === 'here' ? 'checkin' : 'going_soon')} onClose={onClose}><CheckinForm kind={kind} area={area} onDone={onClose} /></Dialog>
+  kind && <Dialog title={t('checkin')} onClose={onClose}><CheckinForm start={kind} area={area} onDone={onClose} /></Dialog>
 
 export function AlertCard({ a, home }: { a: Alert; /** My own is only cancelled on the Alert tab. */ home?: boolean }) {
   const { checkin: c } = useState$(), { run } = useUi(), now = useNow()
@@ -224,7 +224,7 @@ export function Areas() {
 
 export function AreaLanding({ slug }: { slug: string }) {
   if (!areas.some(a => a.slug === slug)) return <><h1>{t('unknown_area')}</h1><Link to="/areas">{t('areas_title')}</Link></>
-  return <><h1>{t('qr_title')}</h1><CheckinForm area={slug} kind="here" onDone={() => go('/', true)} /></>
+  return <><h1>{t('qr_title')}</h1><CheckinForm area={slug} onDone={() => go('/', true)} /></>
 }
 
 /** For datetime-local fields, which want local time without a zone. */

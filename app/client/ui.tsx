@@ -147,7 +147,9 @@ export function Slide({ label, icon, onDone }: { label: string; icon: IconName; 
   </div>
 }
 
-export function CheckinForm({ area, kind, onDone }: { area?: string; kind: 'here' | 'soon'; onDone: () => void }) {
+/** `start` is what is picked first. Without it there is nothing to pick: whoever scanned the code at a spot stands there. */
+export function CheckinForm({ area, start, onDone }: { area?: string; start?: 'here' | 'soon'; onDone: () => void }) {
+  const [kind, setKind] = useState(start ?? 'here')
   const { state } = useLive(), { run } = useUi()
   const [stored, setArea] = useArea()
   const [picked, setPicked] = useState(area)
@@ -166,6 +168,7 @@ export function CheckinForm({ area, kind, onDone }: { area?: string; kind: 'here
   return <form onSubmit={e => { e.preventDefault(); void send() }}>
     <div class="mapbox"><VenueMap close selected={slug} counts={state!.counts} onPick={pick} /></div>
     <AreaSelect value={slug} onChange={pick} />
+    {start && <Choice legend={t('when')} value={kind} onChange={k => { setKind(k); setDoubt(null) }} options={[{ value: 'here', label: t('when_now') }, { value: 'soon', label: t('when_in5') }]} />}
     {kind === 'here' && <Choice legend={t('how_long')} value={minutes} onChange={setMinutes} options={DURATIONS.map(n => ({ value: n, label: t('minutes', { n }) }))} />}
     <Choice legend={t('seen_by')} value={visibility} onChange={setVisibility} hint={t(`vis_${visibility}_hint` as Key)}
       options={VISIBILITIES.map(v => ({ value: v, label: t(`vis_${v}` as Key) }))} />
