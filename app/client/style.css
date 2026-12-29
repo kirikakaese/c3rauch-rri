@@ -545,6 +545,9 @@ nav a[aria-current] .badge{background:var(--bg);color:var(--key)}
 .meet>button:not(.plain){--key:var(--meet);padding-inline:.75rem}
 .meet>.primary:hover{background:var(--key);border-color:var(--key)}
 
+/* The 40C3 design in the Wrapped. */
+.slide.gift .lighter{height:16rem;margin:1rem auto}
+
 /* Laptops: menu on the left, wider pages, the map next to its list. */
 @media(min-width:64rem){
 #root{max-width:44rem;padding-bottom:3rem}

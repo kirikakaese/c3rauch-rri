@@ -76,6 +76,7 @@ export type Splash = Pick<Notice, 'id' | 'version' | 'title' | 'body'> | 'welcom
 export type State = {
   unread: number; nearby: Alert[]; areas: Place[]; splash: Splash
   /** The event is over: nobody can check in any more. */ closed: boolean
+  /** When the Wrapped opens, and the 40C3 design with it. */ wrappedAt: number
   me: Me; checkin: Checkin | null
   /** 0, "1-2" for small counts so nobody is exposed, or the exact number. */
   counts: Record<string, number | '1-2'>

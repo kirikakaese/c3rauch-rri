@@ -110,7 +110,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   const reachable = (viewer: string, id: string) => db.get(`SELECT 1 FROM users u WHERE ${REACHABLE} AND u.id = ?`, viewer, viewer, id)
   const ok = (c: Ctx) => { changed(); return c.json({ ok: true }) }
 
-  api.get('/state', c => c.json({ now: Date.now(), state: state(db, c.get('user'), common(db, cfg.areas)) }))
+  api.get('/state', c => c.json({ now: Date.now(), state: state(db, c.get('user'), common(db, cfg.areas, cfg.wrappedAt)) }))
   api.get('/stream', stream.handle)
 
   api.put('/me', async c => {
@@ -123,10 +123,14 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       text(b.pronouns, 30), text(b.bio, 140), dect, JSON.stringify(tags), c.get('user').id)
     return ok(c)
   })
+  /** The Wrapped opens with the end of the event at the latest. */
+  const opensAt = () => isClosed(db) ? 0 : cfg.wrappedAt
   api.put('/me/lighter', async c => {
     const lighter = widened(text((await body(c)).lighter, 200))
     const design = parseDesign(lighter)
-    if (lighter && !design || design && Object.hasOwn(SPECIAL, design.art) && c.get('user').created_at >= EVENT_END) throw new Fail(400, 'bad_request')
+    // Whoever already wore it before it moved to the Wrapped keeps it.
+    const special = design && Object.hasOwn(SPECIAL, design.art) && design.art !== parseDesign(c.get('user').lighter ?? '')?.art
+    if (lighter && !design || special && (c.get('user').created_at >= EVENT_END || Date.now() < opensAt())) throw new Fail(400, 'bad_request')
     db.run('UPDATE users SET lighter = ? WHERE id = ?', lighter, c.get('user').id)
     return ok(c)
   })
@@ -152,8 +156,6 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     return ok(c)
   })
 
-  /** The Wrapped opens with the end of the event at the latest. */
-  const opensAt = () => isClosed(db) ? 0 : cfg.wrappedAt
   // Counter: only a number per day, never a time or place.
   api.get('/smokes', c => c.json(smokes(db, c.get('user'), opensAt())))
   api.post('/smokes', async c => {

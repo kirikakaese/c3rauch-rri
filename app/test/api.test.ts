@@ -857,6 +857,16 @@ test('40C3 design and badge: only for people who were there', async () => {
   assert.equal((await late.do('PUT', '/me/lighter', { lighter })).status, 400)
   assert.deepEqual([(await a.state()).me.was40c3, (await late.state()).me.was40c3], [true, false])
 })
+test('40C3 design: comes with the Wrapped, and whoever already wears it keeps it', async () => {
+  const { user, db } = setup(['boss'], Date.now() + 1e9), boss = user('boss'), a = user('a1'), early = user('early')
+  const save = (u: typeof a, d = {}) => u.do('PUT', '/me/lighter', { lighter: designText({ ...lighterFor('a1'), art: '40c3', ...d }) }).then(r => r.status)
+  assert.equal(await save(a), 400, 'not yet')
+  db.run("UPDATE users SET lighter = 'red.steel.40c3' WHERE id = ?", early.id)
+  assert.equal(await save(early, { cap: 'gold' }), 200)
+  await boss.do('PUT', '/admin/closed', { on: true })
+  assert.equal((await a.state()).wrappedAt, 0)
+  assert.equal(await save(a), 200)
+})
 
 test('closing the event: only by the admin, ends everything that runs, opens the Wrapped, can be undone', async () => {
   const { user, call, here, group, db } = setup(['boss'], Date.now() + 1e9), boss = user('boss'), mod = user('mod'), a = user('a1')

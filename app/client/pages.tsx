@@ -8,7 +8,7 @@ import scope from './40c3/Pattern_Oscilloscope.svg?raw'
 import star from './40c3/Star.svg?raw'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { isDrawing } from '../shared/lighter.ts'
+import { designText, isDrawing } from '../shared/lighter.ts'
 import type { Alert, Answer, Board, Collection, Lost, Notice, Person, PersonPage, State, Profile, Smokes, Wrapped } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, MAX_TAGS, TAGS } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, minutesLeft, useLive, useNow, useUi } from './app.ts'
@@ -625,13 +625,20 @@ export function AfterSmoke() {
       <p class="hint">{t('smoked_consent')}</p></>}</Dialog>
 }
 
+/** The 40C3 design, for everyone who was there. */
+function Gift() {
+  const { me } = useState$(), { run } = useUi(), d = designOf(me), lighter = designText({ ...d, art: '40c3' })
+  return me.was40c3 && <section class="slide gift"><Lighter of={{ handle: me.handle, lighter }} lit fuel={1} /><h2>{t('gift')}</h2><p>{t(d.art === '40c3' ? 'gift_on' : 'gift_text')}</p>
+    {d.art !== '40c3' && <button class="primary wide" onClick={() => (!isDrawing(d.art) || confirm(t('gift_confirm'))) && void run(() => api('PUT', '/me/lighter', { lighter }))}>{t('gift_wear')}</button>}</section>
+}
+
 export function WrappedPage() {
   const { me } = useState$(), [w, setW] = useState<Wrapped | null>(null), [early, setEarly] = useState(false)
   useEffect(() => { api('GET', '/wrapped').then(setW, () => setEarly(true)) }, [])
   const top = <header class="top"><Link class="round" to="/stats" label={t('back')}><Icon name="back" size={22} /></Link><h1>{t('wrapped')}</h1></header>
   if (!w) return <>{top}<p>{t(early ? 'wrapped_early' : 'loading')}</p></>
   const mine = w.days.reduce((n, d) => n + d.n, 0), most = w.days.reduce((a, b) => b.n > a.n ? b : a)
-  if (!mine && !w.checkins && !w.alerts && !w.coming && !w.meets && !w.met) return <>{top}<p class="empty">{t('wrapped_none')}</p></>
+  if (!mine && !w.checkins && !w.alerts && !w.coming && !w.meets && !w.met) return <>{top}<p class="empty">{t('wrapped_none')}</p><Gift /></>
   const facts: [Key, string | number][] = [['w_smoked', mine], ['w_checkins', w.checkins], ['w_spot', w.spot ? areaName(areaBySlug(w.spot.area)) : ''], ['w_alerts', w.alerts], ['w_coming', w.coming], ['plans', w.meets], ['share_met', w.met]]
   return <>{top}
     {mine > 0 && <section class="slide"><strong>{mine}</strong><h2>{t('w_smoked')}</h2><Bars days={w.days} mark={most.day} />
@@ -640,6 +647,7 @@ export function WrappedPage() {
     {w.alerts + w.coming > 0 && <section class="slide"><strong>{w.alerts + w.coming}</strong><h2>{t('w_company')}</h2><p>{t('w_company_n', { alerts: w.alerts, coming: w.coming })}</p></section>}
     <section class="slide card"><Lighter of={me} lit fuel={.15} /><h2>{me.handle}, 40C3</h2>
       <dl class="sums">{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl><p>{t('w_end')}</p></section>
+    <Gift />
     <SharePicture me={me} w={w} />
   </>
 }

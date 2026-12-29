@@ -44,7 +44,7 @@ function Canvas({ art, base, brush, onStart, onPaint }: { art: string; base: str
 }
 
 export function LighterForm() {
-  const me = useLive().state!.me, { run } = useUi(), original = lighterFor(me.handle)
+  const { me, wrappedAt } = useLive().state!, { run } = useUi(), original = lighterFor(me.handle)
   const [d, setD] = useState<Design>(() => designOf(me)), [brush, setBrush] = useState(() => (d.color === 'white' ? '5' : '4'))
   const [drawing, setDrawing] = useState(isDrawing(d.art) ? d.art : BLANK), [history, setHistory] = useState<string[]>([])
   const draws = isDrawing(d.art)
@@ -76,7 +76,7 @@ export function LighterForm() {
     <Swatches legend={t('l_flame')} value={d.flame ?? 'fire'} onChange={f => setD({ ...d, flame: f as Flame })} options={Object.entries(FLAMES).map(([id, [, low]]) => ({ id, label: t(id === 'fire' ? 'l_fire' : `c_${id}` as Key), fill: low! }))} />
     <fieldset><legend>{t('l_art')}</legend><div class="chips">
       <label class="pick"><input type="radio" name="art" checked={draws} onChange={() => setD({ ...d, art: drawing })} /><span>{t('draw')}</span></label>
-      {[...me.was40c3 ? Object.keys(SPECIAL) : [], ...Object.keys(PATTERNS)].map(a => <label class="pick"><input type="radio" name="art" checked={d.art === a} onChange={() => setD({ ...d, art: a })} /><span>{t(`a_${a}` as Key)}</span></label>)}
+      {[...Object.keys(SPECIAL).filter(a => a === designOf(me).art || me.was40c3 && wrappedAt <= Date.now()), ...Object.keys(PATTERNS)].map(a => <label class="pick"><input type="radio" name="art" checked={d.art === a} onChange={() => setD({ ...d, art: a })} /><span>{t(`a_${a}` as Key)}</span></label>)}
     </div></fieldset>
     <Swatches legend={t('l_color')} value={d.color} onChange={c => setD({ ...d, color: c as Color })} options={palette} />
     <Swatches legend={t('l_cap')} value={d.cap} onChange={c => setD({ ...d, cap: c as Cap })} options={Object.entries(CAPS).map(([id, fill]) => ({ id, label: t(`cap_${id}` as Key), fill }))} />

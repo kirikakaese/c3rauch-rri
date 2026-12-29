@@ -65,9 +65,9 @@ export function adminPlaces(db: Db, base: Area[]): AdminPlace[] {
   ]
 }
 /** The part of the state that is the same for everyone. */
-export const common = (db: Db, base: Area[]) => {
-  const areas = places(db, base)
-  return { areas, closed: isClosed(db), counts: counts(db, areas.filter(a => !a.hidden).map(a => a.slug)) }
+export const common = (db: Db, base: Area[], wrappedAt: number) => {
+  const areas = places(db, base), closed = isClosed(db)
+  return { areas, closed, wrappedAt: closed ? 0 : wrappedAt, counts: counts(db, areas.filter(a => !a.hidden).map(a => a.slug)) }
 }
 
 function counts(db: Db, slugs: string[], now = Date.now()) {

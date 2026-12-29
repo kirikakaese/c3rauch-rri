@@ -30,7 +30,7 @@ export function live(db: Db, cfg: Config) {
     dirty = false
     const began = Date.now()
     try {
-      const shared = common(db, cfg.areas)
+      const shared = common(db, cfg.areas, cfg.wrappedAt)
       let i = 0
       for (const c of [...conns]) {
         update(c, shared)
@@ -63,7 +63,7 @@ export function live(db: Db, cfg: Config) {
         conns.add(conn)
         peak = Math.max(peak, online())
         stream.onAbort(conn.close)
-        update(conn, common(db, cfg.areas))
+        update(conn, common(db, cfg.areas, cfg.wrappedAt))
       }))
     },
   }
