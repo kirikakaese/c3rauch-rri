@@ -241,6 +241,29 @@ dialog[open]{animation:rise .25s var(--ease)}
 @keyframes rise{from{transform:translateY(1.5rem);opacity:0}}
 @keyframes light{from{opacity:0}}
 @keyframes cursor{50%{opacity:0}}
+/* Hide and seek, once people are outside. Each place is a window that ends where the hiding place begins. */
+.home>:is(.soon,.chips){position:relative;z-index:1}
+.visitor{overflow:hidden;pointer-events:none}
+.visitor>div{height:100%;animation:peep 6s var(--ease) both}
+.visitor .eyes{width:100%;margin:0;pointer-events:auto}
+.visitor .skin{fill:var(--bg);stroke:var(--key);stroke-width:2px;vector-effect:non-scaling-stroke}
+.visitor .gaze{animation:watch 6s var(--ease) both}
+.visitor .call{--size:1.1}
+.visitor .call .gaze{animation:alarm 1.8s var(--ease) infinite}
+.at-bar{position:fixed;z-index:1;left:1rem;bottom:calc(3.75rem + var(--bar,0px) + env(safe-area-inset-bottom));width:5.25rem;height:3.25rem;--x:0;--y:105%;--half:45%}
+.at-sky{position:absolute;inset:-5.5rem 0 3.25rem;--x:0;--y:105%;--half:18%}
+.at-sky .eyes{width:16rem;margin:0 auto}
+/* Leans in sideways, so that the body leaves through the edge. */
+.at-edge{position:fixed;z-index:0;right:0;bottom:54dvh;width:6.5rem;height:11rem;--x:105%;--y:35%;--half:12%}
+.at-edge .eyes{width:6.25rem;position:absolute;left:.75rem;top:3rem;transform:rotate(-62deg);transform-origin:50% 1.5rem}
+.at-edge .gaze{animation-name:aside}
+.visitor.scared .eyes{--size:1.15;--pupil:.5;pointer-events:none}
+.visitor.scared .gaze{animation:none}
+.visitor.scared>div{animation:duck .7s ease-in both}
+@keyframes peep{0%,100%{transform:translate(var(--x),var(--y))}7%,22%{transform:translateY(var(--half))}29%,90%{transform:none}}
+@keyframes duck{0%,50%{transform:none}to{transform:translate(var(--x),var(--y))}}
+@keyframes watch{0%,24%{transform:translateY(-5px)}30%,42%{transform:translate(-12px,8px)}48%,62%{transform:translate(12px,8px)}68%,84%{transform:none}90%,100%{transform:translateY(9px)}}
+@keyframes aside{0%,40%{transform:translate(-6px,-6px)}48%,64%{transform:translate(-14px,4px)}72%,100%{transform:translate(6px,-6px)}}
 /* The eyes on an empty Home. A mood is a pose (the variables) plus what moves: the pair through the box, the pupils, the lids. */
 .eyes{--size:1;--pupil:1;--up:0px;--tilt:0deg;--low:0px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .eyes .dark,.eyes circle{fill:var(--bg)}
@@ -854,6 +877,7 @@ dialog:has(.place){max-width:60rem}
 #root:has(nav)>.update-bar{max-width:none;margin-inline:-2.5rem;padding-inline:2.5rem}
 .update-bar:not(:empty)~main>.tall{top:5.5rem}
 .explore{left:15rem;bottom:var(--bar,0px)}
+.at-bar{left:17.5rem;bottom:var(--bar,0px)}
 .ground,.pack{margin-inline:0}
 .pass .who.me{margin-inline:0}
 .folders{grid-template-columns:repeat(auto-fill,minmax(11rem,1fr))}

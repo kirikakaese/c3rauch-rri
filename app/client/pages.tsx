@@ -100,24 +100,51 @@ export function CollectionPage() {
       <p class="hint">{t('coll_more')}</p><button class="primary wide" onClick={() => go('/p/' + open.id)}>{t('coll_profile')}</button></Dialog>}</>
 }
 
-/** The box with eyes from the 40C3 style guide, redrawn in parts so that lids, pupils and the pair can move. A tap annoys them. */
+/** Two eyes in parts, `gap` apart, so that pupils, lids and the pair can move. */
+const Pair = ({ gap, lids }: { gap: number; lids?: boolean }) => <g class="pair">{[-1, 1].map(m => <g key={m} transform={`translate(${m * gap})`} style={{ '--m': m }}><g class="size"><g class="blink">
+  <path class="pale-fill" d="M0 21.5C15.3 21.5 29.4 13.2 37 0 29.4-13.3 15.3-21.5 0-21.5S-29.4-13.3-37 0C-29.4 13.2-15.3 21.5 0 21.5Z" /><g class="gaze"><circle r="14.7" /></g>
+  {lids && <><g class="up"><path class="dark" d="M-55-80H55v55H-55z" /></g><g class="low"><ellipse class="dark" cy="60" rx="48" ry="34" /></g></>}</g></g></g>)}</g>
+
+type Visit = { at: 'bar' | 'edge' | 'sky'; call?: boolean; n: number }
+/** Once people are outside, whoever lives in the box plays hide and seek: over the bar when somebody calls, behind the street
+ *  when somebody arrives, and in between now and then. Not for people who turned off animations. */
+function useVisits(on: boolean, call: string, came: string) {
+  const [visit, setVisit] = useState<Visit | null>(null), n = useRef(0), sky = useRef(0)
+  const come = (at: Visit['at'], call = false) => { if (!matchMedia('(prefers-reduced-motion:reduce)').matches) setVisit({ at: innerHeight < 700 ? 'bar' : at, call, n: ++n.current }) } // only the bar has room on a small phone
+  useEffect(() => { if (on && call) come('bar', true) }, [on, call])
+  // At rush hour somebody arrives all the time, so not each time.
+  useEffect(() => { if (on && came && !visit && Date.now() - sky.current > 3 * 60_000) { sky.current = Date.now(); come('sky') } }, [on, came])
+  useEffect(() => {
+    if (!on) return setVisit(null)
+    if (visit) return
+    const id = setTimeout(() => come(Math.random() < .35 ? 'edge' : 'bar'), n.current ? 25_000 + Math.random() * 35_000 : 7000)
+    return () => clearTimeout(id)
+  }, [on, visit])
+  return { visit, gone: () => setVisit(null) }
+}
+/** One visit. A tap scares it away. The body is long, so its end never shows. */
+function Peek({ visit, gone }: { visit: Visit; gone: () => void }) {
+  const [scared, setScared] = useState(false)
+  return <div class={`visitor at-${visit.at}${scared ? ' scared' : ''}`} aria-hidden="true"><div onAnimationEnd={e => e.target === e.currentTarget && gone()}>
+    <i class={visit.call ? 'eyes call' : 'eyes'} onClick={() => setScared(true)}><svg viewBox="-104 -52 208 900"><path class="skin" d="M-100 900V-20L-72-48H72L100-20V900Z" /><g transform="translate(0 -4)"><Pair gap={46} /></g></svg></i></div></div>
+}
+
+/** The box with eyes from the 40C3 style guide, on an empty Home. A tap annoys them. */
 function Eyes({ mood }: { mood: Mood }) {
   const [poked, setPoked] = useState(0)
   useEffect(() => { if (poked) { const id = setTimeout(() => setPoked(0), 2600); return () => clearTimeout(id) } }, [poked])
   return <i class={'eyes ' + (poked ? 'poked' : mood)} aria-hidden="true" onClick={() => setPoked(poked + 1)}><svg viewBox="0 0 463.9 73.2">
     <path class="pale-fill" d="M463.9,0H0v73.2h463.9V0Z" /><svg x="8" y="8" width="447.9" height="57.2" viewBox="-224 -28.6 447.9 57.2"><path class="dark" d="M-224-29h448v58h-448z" />
-      <g class="pair" key={poked}>{[-1, 1].map(m => <g key={m} transform={`translate(${m * 57.8})`} style={{ '--m': m }}><g class="size"><g class="blink">
-        <path class="pale-fill" d="M0 21.5C15.3 21.5 29.4 13.2 37 0 29.4-13.3 15.3-21.5 0-21.5S-29.4-13.3-37 0C-29.4 13.2-15.3 21.5 0 21.5Z" /><g class="gaze"><circle r="14.7" /></g>
-        <g class="up"><path class="dark" d="M-55-80H55v55H-55z" /></g><g class="low"><ellipse class="dark" cy="60" rx="48" ry="34" /></g></g></g></g>)}</g></svg></svg></i>
+      <Pair key={poked} gap={57.8} lids /></svg></svg></i>
 }
 
 type Out = { p: Person; gone: boolean }
 /** Everyone outside, standing on the ground, area by area. */
-function Street({ people, gone, came, empty }: { people: Person[]; gone: Person[]; came: Person[]; empty: ComponentChildren }) {
+function Street({ people, gone, came, empty, behind }: { people: Person[]; gone: Person[]; came: Person[]; empty: ComponentChildren; behind?: ComponentChildren }) {
   const now = useNow(), all: Out[] = [...people.map(p => ({ p, gone: false })), ...gone.map(p => ({ p, gone: true }))]
   const order = (slug: string) => { const i = areas.findIndex(a => a.slug === slug); return i < 0 ? Infinity : i }
   const spots = [...new Set(all.map(x => x.p.area))].sort((a, b) => order(a) - order(b))
-  return <section class="street" aria-label={t('home_title')}><Art svg={skyline} cls="skyline" />
+  return <section class="street" aria-label={t('home_title')}>{behind}<Art svg={skyline} cls="skyline" />
     {spots.length ? <div class="walk">{spots.map(slug => <div key={slug}><ul>{all.filter(x => x.p.area === slug).map(({ p, gone }) => gone
       ? <li key={'gone-' + p.id} class="left" aria-hidden="true"><div class="figure"><b>{p.handle}</b><Lighter of={p} fuel={0} /></div><svg class="puff" viewBox="-30 -50 60 60"><Smoke n={5} /></svg></li>
       : <li key={p.id} class={came.some(q => q.id === p.id) ? 'came' : ''}><button class="figure" onClick={() => go('/p/' + p.id)}><b>{p.handle}</b><RoleTag of={p} />
@@ -141,6 +168,7 @@ export function Now() {
   const bar = barState(s, now), inBar = 'a' in bar ? bar.a.id : ''
   const open = [...s.alerts, ...s.nearby].filter(a => a.id !== inBar && a.myAnswer !== 'no'), calls = open.filter(a => !a.planned && !a.mine)
   const plans = open.filter(a => a.planned).sort((a, b) => a.startsAt - b.startsAt)
+  const { visit, gone: away } = useVisits(people.length > 0, bar.is === 'call' ? bar.a.id : '', came.map(p => p.id).join())
   return <div class="home">
     <header class="top"><h1>{outside ? t('n_outside', { n: outside }) : t('home_title')}</h1>
       <button class="round installed" aria-label={t('reload')} onClick={() => location.reload()}><Icon name="refresh" size={22} /></button>
@@ -158,7 +186,8 @@ export function Now() {
       {options.map(o => <label class="pick" key={o.id}><input type="checkbox" checked={filters.includes(o.id)}
         onChange={() => setFilters(filters.includes(o.id) ? filters.filter(f => f !== o.id) : [...filters, o.id])} /><span>{o.label}</span></label>)}
     </div>}
-    <Street people={people} gone={gone} came={came} empty={<><p>{everyone.length ? t('filter_empty') : hidden ? t('home_hidden') : `${t('home_empty')} ${t(mood(hour), { n: hour })}`}</p>
+    {visit && visit.at !== 'sky' && <Peek key={visit.n} visit={visit} gone={away} />}
+    <Street people={people} gone={gone} came={came} behind={visit?.at === 'sky' && <Peek key={visit.n} visit={visit} gone={away} />} empty={<><p>{everyone.length ? t('filter_empty') : hidden ? t('home_hidden') : `${t('home_empty')} ${t(mood(hour), { n: hour })}`}</p>
       <Eyes mood={eyesMood(bar.is, hidden || everyone.length > 0, hour)} /></>} />
     <p class="hint">{t(people.length ? 'street_hint' : 'street_alone')}</p>
     {areas.length > 0 && !s.lost.some(l => l.mine) && <button class="plain wide" onClick={() => setLosing(true)}><Icon name="search" />{t('lost')}</button>}

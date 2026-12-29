@@ -117,5 +117,9 @@
   { "version": "3.3", "title": "The eyes are awake", "body": [
     "- The eyes on Home now have moods: they look around, nod off at night, stare when someone calls you, get impatient, enjoy your cigarette with you and smile when someone is coming.",
     "- Do not poke them."
+  ] },
+  { "version": "3.4", "title": "Somebody is watching", "body": [
+    "- When people are outside, somebody plays hide and seek on Home. Keep an eye on the bar, the edge of the screen and the street.",
+    "- It gets scared easily. Tap it."
   ] }
 ]
