@@ -9,7 +9,7 @@ import star from './40c3/Star.svg?raw'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { isDrawing } from '../shared/lighter.ts'
-import type { Alert, Answer, Board, Notice, Person, PersonPage, Profile, Smokes, Wrapped } from '../shared/model.ts'
+import type { Alert, Answer, Board, Notice, Person, PersonPage, State, Profile, Smokes, Wrapped } from '../shared/model.ts'
 import { ALL_TAGS, ANSWERS, MAX_TAGS, TAGS } from '../shared/model.ts'
 import { api, areaBySlug, areas, go, minutesLeft, useLive, useNow, useUi } from './app.ts'
 import { areaName, areaWhere, date, type Key, lang, setLang, t, time, weekday, weekdayTime } from './i18n.ts'
@@ -48,8 +48,10 @@ function MyStatus() {
   </section>
 }
 
+/** Whoever is there, or on the way there, when it starts has already answered. */
+export const isThere = (a: Alert, c: State['checkin'], now: number) => !!c && c.area === a.area && c.expiresAt > now && c.expiresAt > a.startsAt
 function AlertCard({ a }: { a: Alert }) {
-  const { run } = useUi(), now = useNow()
+  const { checkin: c } = useState$(), { run } = useUi(), now = useNow()
   const coming = a.answers.filter(x => x.answer === 'coming').map(x => x.handle)
   const when = a.planned ? weekdayTime(a.startsAt) : a.startsAt > now ? t('starts_in', { n: minutesLeft(a.startsAt, now) }) : t('starts_now')
   return <article class="card">
@@ -57,6 +59,7 @@ function AlertCard({ a }: { a: Alert }) {
       <span><b>{a.planned && a.mine ? t('plan_mine') : t(a.planned ? 'plan_says' : 'alert_says', { who: a.sender.handle })}</b><small>{[a.groupName, placeOf(a.area), when, a.open && a.groupName && t('plan_open')].filter(Boolean).join(', ')}</small></span></button>
     {a.planned && <p class="hint">{coming.length ? t('plan_coming', { who: coming.join(', ') }) : a.coming ? t(a.coming === 1 ? 'one_coming' : 'n_coming', { n: a.coming }) : t('alert_waiting')}</p>}
     {a.mine ? <button class="wide danger" onClick={() => confirm(t('plan_cancel_confirm')) && void run(() => api('DELETE', '/plans/' + a.id))}>{t('plan_cancel')}</button>
+    : isThere(a, c, now) ? <p><b>{t(c!.kind === 'here' ? 'already_here' : 'already_soon')}</b></p>
     : <div class={a.planned ? 'two' : 'three'}>{ANSWERS.filter(x => !a.planned || x !== 'later').map(x => <button class={a.myAnswer === x ? 'primary' : ''} aria-pressed={a.myAnswer === x}
       onClick={() => run(() => api('PUT', `/alerts/${a.id}/answer`, { answer: x satisfies Answer }))}>{t(a.planned && x === 'no' ? 'a_cant' : `a_${x}` as Key)}</button>)}</div>}
   </article>
@@ -184,11 +187,12 @@ export function AlertPage() {
   const [when, setWhen] = useStored('alert-when', 'now', ['now', 'in5'])
   const [busy, setBusy] = useState(false), [again, setAgain] = useState(false), [planning, setPlanning] = useState(false), [open, setOpen] = useState<Open>(null)
   const target = groups.some(g => g.id === group) ? group : groups[0]?.id
-  if (!target) return <><h1>{t('alert_title')}</h1><div class="lonely"><Lighter of={me} fuel={1} /><p>{t('alert_none')}</p><Link class="button primary" to="/groups">{t('groups')}</Link></div><Nearby /></>
+  if (!target) return <><h1>{t('alert_title')}</h1><div class="lonely"><Lighter of={me} fuel={1} /><p>{t('alert_none')}</p><Link class="button primary" to="/groups">{t('groups')}</Link></div></>
   if (!areas.length) return <><h1>{t('alert_title')}</h1><NoAreas /></>
   const sent = again ? undefined : alerts.find(a => a.mine && !a.planned && a.groupId === target)
   const coming = sent?.answers.filter(x => x.answer === 'coming') ?? []
-  const others = alerts.filter(a => !a.mine && !a.planned), plans = alerts.filter(a => a.planned)
+  // Everything from others is answered on Home. Here is only what I started, and what I said no to, in case I change my mind.
+  const declined = alerts.filter(a => !a.mine && a.myAnswer === 'no'), plans = alerts.filter(a => a.planned && a.mine)
   return <>
     <header class="head"><h1>{t(sent ? 'alert_sent' : 'alert_title')}</h1><Art svg={phone} /></header>
     {groups.length > 1 && <Choice chips legend={t('alert_group')} value={target} onChange={setGroup} options={groups.map(g => ({ value: g.id, label: g.name }))} />}
@@ -210,12 +214,11 @@ export function AlertPage() {
       <Choice legend={t('when')} value={when} onChange={setWhen} options={[{ value: 'now', label: t('when_now') }, { value: 'in5', label: t('when_in5') }]} />
       <AreaSelect value={area} onChange={setArea} />
     </form>}
-    <section aria-live="polite"><h2>{t('plans')}</h2>{plans.map(a => <AlertCard key={a.id} a={a} />)}
+    <section aria-live="polite"><h2>{t('plans_mine')}</h2><p class="hint">{t('plans_note')}</p>{plans.map(a => <AlertCard key={a.id} a={a} />)}
       <button class="wide plan" onClick={() => setPlanning(true)}>{t('plan_new')}</button></section>
-    <Nearby />
     {planning && <PlanDialog group={target} onClose={() => setPlanning(false)} />}
     <PushHint />
-    {others.length > 0 && <section aria-live="polite"><h2>{t('recent_alerts')}</h2>{others.map(a => <AlertCard key={a.id} a={a} />)}</section>}
+    {declined.length > 0 && <section aria-live="polite"><h2>{t('declined')}</h2>{declined.map(a => <AlertCard key={a.id} a={a} />)}</section>}
   </>
 }
 
@@ -431,11 +434,12 @@ export function ProfilePage({ id }: { id: string }) {
   const c = mine ? s.checkin && s.checkin.expiresAt > now ? s.checkin : undefined : seen, lit = c?.kind === 'here'
   const together = !mine && lit && s.checkin?.kind === 'here' && s.checkin.area === c.area && s.checkin.expiresAt > now
   const plans = [...s.alerts, ...s.nearby].filter(a => a.planned && a.sender.id === id)
+  const told = seen?.pinged || s.alerts.some(a => a.sender.id === id && !a.planned && a.area === c?.area && a.myAnswer === 'coming')
   const act = (method: string, path: string, json?: unknown) => run(async () => { await api(method, path, json); setGone(false); await load().catch(() => setGone(true)) })
   return <>{top}
     <Pass of={p} lighter={<Lighter of={p} lit={lit} fuel={c ? fuelOf(c, now) : .75} />}>{c && <p>{placeOf(c.area)}{seen && `, ${statusOf(seen, now)}`}</p>}</Pass>
     {together ? <button class="primary wide" disabled={seen!.clinked} onClick={async () => { if (await run(() => api('POST', '/clink', { userId: id }))) setLighting(true) }}>{t(seen!.clinked ? 'clink_sent' : 'clink')}</button>
-      : seen && <button class="primary wide" disabled={seen.pinged} onClick={() => run(() => api('POST', '/ping', { userId: id }))}>{t(seen.pinged ? 'coming_sent' : 'coming')}</button>}
+      : seen && <button class="primary wide" disabled={told} onClick={() => run(() => api('POST', '/ping', { userId: id }))}>{t(told ? 'coming_sent' : 'coming')}</button>}
     <Choice legend={t('stats_show')} value={tab} onChange={setTab} options={[{ value: 'about', label: t('p_about') }, { value: 'meets', label: t('plans') }, { value: 'stats', label: t('stats') }]} />
     {tab === 'about' && <section class="about">
       {!p.bio && !p.tags.length && !p.dect && !p.groups.length && <p class="empty">{t('p_quiet', { who: p.handle })}</p>}

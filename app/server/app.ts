@@ -350,7 +350,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
       return {
         title: en ? `${u.handle} is going for a smoke` : `${u.handle} geht eine rauchen`,
         body: `${g.name}: ${en ? a.name_en : a.name_de}, ${inFive ? (en ? 'in 5 minutes' : 'in 5 Minuten') : en ? 'now' : 'jetzt'}`,
-        url: '/app/alert', tag: 'alert-' + g.id + u.id,
+        url: '/app/', tag: 'alert-' + g.id + u.id,
       }
     })
     return ok(c)
@@ -372,7 +372,7 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
   const meet = (plan: Row, title: (en: boolean) => string) => (r: Row): Message => {
     const en = r.lang === 'en', a = places(db, cfg.areas).find(p => p.slug === plan.area)
     const when = new Date(plan.starts_at).toLocaleString(en ? 'en-GB' : 'de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })
-    return { title: title(en), body: [when, a && (en ? a.name_en : a.name_de)].filter(Boolean).join(', '), url: '/app/alert', tag: 'plan-' + plan.id }
+    return { title: title(en), body: [when, a && (en ? a.name_en : a.name_de)].filter(Boolean).join(', '), url: r.id === plan.sender_id ? '/app/alert' : '/app/', tag: 'plan-' + plan.id }
   }
   /** For meetups that end without their host cancelling: tells the host and everyone coming, except whoever caused it. No sender, so the message outlasts the host's account. */
   const callOff = (actor: string, where: string, ...params: string[]) => {

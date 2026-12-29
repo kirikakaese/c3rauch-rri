@@ -38,5 +38,11 @@
     "- Lighters really clink now: they swing, hit, bounce and hit again.",
     "- The sparks wait until the check-in sheet is gone.",
     "- Tidier card on Me."
+  ] },
+  { "version": "2.3", "title": "One place to answer", "body": [
+    "- Home is where you answer, Alert is where you ask. Alerts and meetups from others no longer show up twice.",
+    "- Already checked in there? Kippr knows and stops asking if you're coming.",
+    "- Said yes to someone's alert? Their profile won't ask you again.",
+    "- Changed your mind? What you said no to is at the bottom of Alert."
   ] }
 ]

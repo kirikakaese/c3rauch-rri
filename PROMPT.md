@@ -70,6 +70,7 @@ The home screen: a grid of people who are checked in and visible to you, with ha
 - Members get a push notification and an in-app alert with **Coming**, **Later** and **Not now**. The sender sees the answers live.
 - News feed behind a bell on the home screen, with an unread count: posts from admins to everyone (optionally also as a push), and the person's own alerts, meetups, "Coming!" replies (2 hours) and moderation messages (7 days).
 - Planned meetups: a member picks a time up to 4 days ahead and an area. The group is told now, sees who is coming, and everyone coming is reminded 10 minutes before. The planner can cancel. A meetup may be open to everyone: others then see it under "near you" (sorted on the phone by distance from the last area), with the number coming but no names and no group name. Deleted 2 hours after the start.
+- Home is where people answer (alerts, invitations, open meetups), the Alert tab is where they ask (send an alert, plan, their own meetups, and what they declined). Nothing from others is on both. Whoever is checked in at the area when it starts is not asked.
 - Per-group mute, plus a global quiet mode with an end time. At most one alert per person per group every 5 minutes, enforced on the server.
 - Push payloads carry no bio, tags or membership lists.
 

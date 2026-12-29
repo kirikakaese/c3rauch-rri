@@ -5,7 +5,7 @@ import { begin, go, type Ui, UiContext, useLive, useOutdated, useRoute } from '.
 import { Codes, Reauth, Security, SignIn, SignUp, Welcome } from './auth.tsx'
 import { LighterForm } from './designer.tsx'
 import { errorText, type Key, lang, setLang, t } from './i18n.ts'
-import { Admin, AfterSmoke, AlertPage, ClinkWatch, AreaLanding, Areas, Group, Groups, Invite, MePage, News, Now, ProfilePage, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
+import { Admin, AfterSmoke, AlertPage, ClinkWatch, AreaLanding, Areas, Group, Groups, Invite, MePage, News, isThere, Now, ProfilePage, Privacy, ProfileForm, Stats, WrappedPage } from './pages.tsx'
 import { QrSheets } from './posters.tsx'
 import { MapEditor } from './spots.tsx'
 import { NumbersPage, StatusPage } from './status.tsx'
@@ -87,7 +87,7 @@ function App() {
     if (path === '/admin/map' && live.state.me.role) return <MapEditor />
     return <><h1>{t('not_found')}</h1><Link to="/">{t('now')}</Link></>
   }
-  const waiting = live.state?.alerts.filter(a => !a.mine && !a.myAnswer).length ?? 0
+  const waiting = live.state?.alerts.filter(a => !a.mine && !a.myAnswer && !isThere(a, live.state!.checkin, Date.now())).length ?? 0
   return <UiContext.Provider value={{ run }}>
     {live.ready && !live.online && <p class="offline" role="status">{t('offline')}</p>}
     <div role="status" class="update-bar">{outdated && <><b>{t('new_version')}</b><button onClick={() => location.reload()}><Icon name="refresh" />{t('reload')}</button></>}</div>
@@ -99,7 +99,7 @@ function App() {
     </footer>
     {signedIn && !codes && <nav aria-label="Kippr"><Logo />{([['now', 'flame'], ['areas', 'map'], ['alert', 'alarm'], ['groups', 'users'], ['stats', 'chart'], ['me', 'user']] as [Key, IconName][]).map(([k, icon]) => {
       const to = k === 'now' ? '/' : '/' + k
-      return <Link key={k} class={'to-' + k} to={to} current={k === 'now' ? /^\/(signin|signup)?$/.test(path) : path.startsWith(to)}><Icon name={icon} size={22} /><span>{t(k)}</span>{k === 'alert' && waiting > 0 && <b class="badge">{waiting}</b>}</Link>
+      return <Link key={k} class={'to-' + k} to={to} current={k === 'now' ? /^\/(signin|signup)?$/.test(path) : path.startsWith(to)}><Icon name={icon} size={22} /><span>{t(k)}</span>{k === 'now' && waiting > 0 && <b class="badge">{waiting}</b>}</Link>
     })}</nav>}
     <div class="toasts" role="status" popover="manual" ref={toastBox}>{toast && <div class="toast"><span>{toast.text}</span>{toast.retry
       ? <button onClick={toast.retry}>{t('retry')}</button> : <button class="plain" onClick={() => setToast(null)}>{t('close')}</button>}</div>}</div>
