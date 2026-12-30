@@ -187,7 +187,7 @@ export function Now() {
         onChange={() => setFilters(filters.includes(o.id) ? filters.filter(f => f !== o.id) : [...filters, o.id])} /><span>{o.label}</span></label>)}
     </div>}
     {visit && visit.at !== 'sky' && <Peek key={visit.n} visit={visit} mood={eyes} gone={away} />}
-    <Street people={people} gone={gone} came={came} behind={visit?.at === 'sky' && <Peek key={visit.n} visit={visit} mood={eyes} gone={away} />} empty={<><p>{everyone.length ? t('filter_empty') : hidden ? t('home_hidden') : `${t('home_empty')} ${t(mood(hour), { n: hour })}`}</p>
+    <Street people={people} gone={gone} came={came} behind={visit?.at === 'sky' && <Peek key={visit.n} visit={visit} mood={eyes} gone={away} />} empty={<><p class="bubble above">{everyone.length ? t('filter_empty') : hidden ? t('home_hidden') : `${t('home_empty')} ${t(mood(hour), { n: hour })}`}</p>
       <Eyes mood={eyes} out={!!visit} /></>} />
     <p class="hint">{t(people.length ? 'street_hint' : 'street_alone')}</p>
     {areas.length > 0 && !s.lost.some(l => l.mine) && <button class="plain wide" onClick={() => setLosing(true)}><Icon name="search" />{t('lost')}</button>}

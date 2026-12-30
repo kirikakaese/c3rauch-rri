@@ -127,6 +127,7 @@
     "- Whoever is peeking has moods too: sleepy at night, relaxed while you smoke, all smiles when someone is coming to you."
   ] },
   { "version": "3.4.2", "title": "The box shuts behind it", "body": [
-    "- When the eyes go for a walk on Home, their box now switches off like an old screen, and on again once they are back."
+    "- When the eyes go for a walk on Home, their box now switches off like an old screen, and on again once they are back.",
+    "- The eyes can talk: what used to be plain text above them is now a speech bubble."
   ] }
 ]

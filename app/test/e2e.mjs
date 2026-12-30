@@ -571,7 +571,9 @@ try {
   await a.page.setViewportSize({ width: 1280, height: 800 })
   await a.shot('laptop-splash')
   await a.page.setViewportSize({ width: 390, height: 844 })
+  const seen = a.page.waitForResponse(r => r.url().endsWith('/splash/seen')) // a reload would cut it off
   await a.tap('Alles klar')
+  await seen
   await a.page.reload()
   await a.page.getByRole('link', { name: /^Neuigkeiten, \d+ neu/ }).waitFor()
   assert.equal(await a.page.getByRole('dialog').count(), 0, 'an update shows once')

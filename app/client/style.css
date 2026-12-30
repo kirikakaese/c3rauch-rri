@@ -501,8 +501,7 @@ details form{margin-top:1rem}
 .figure .role{justify-self:center;font-size:.875rem}
 .figure .lighter{height:min(9.5rem,22dvh);margin-top:.375rem}
 .sign{justify-self:start;align-self:start;margin:4px 0 0 .25rem;border:2px solid var(--text);background:var(--bg);padding:.25rem .5rem .375rem;font:400 1.125rem/1 var(--jersey)}
-.nobody>div{grid-template-rows:auto;justify-items:center;padding-bottom:var(--sign);max-width:20rem;text-align:center;color:var(--soft)}
-.nobody p{padding:.25rem .5rem;background:color-mix(in srgb,var(--bg) 70%,transparent)}
+.nobody>div{grid-template-rows:auto;justify-items:center;padding-bottom:var(--sign);max-width:min(20rem,100%);text-align:center;color:var(--soft)}
 .nobody .eyes{margin:.75rem 0 4px}
 .home>.hint{text-align:center;margin-bottom:.25rem}
 
@@ -574,6 +573,11 @@ details form{margin-top:1rem}
 .bubble{position:absolute;padding:.75rem .875rem;background:var(--text);color:var(--bg);font-size:.8125rem}
 .bubble:before{content:"";position:absolute;left:var(--tail);top:-13px;border:solid transparent;border-width:0 13px 14px;border-bottom-color:var(--text)}
 .bubble.above:before{top:auto;bottom:-13px;transform:rotate(180deg)}
+/* What the eyes on Home say. They take it along when they go out. */
+.nobody .bubble{position:relative;--tail:calc(50% - 13px);margin:0 auto 1.25rem;width:fit-content;transform-origin:50% calc(100% + 13px);animation:speak .35s .45s var(--ease) both}
+.nobody:has(.out) .bubble{animation:hush .2s ease-in both}
+@keyframes speak{0%{transform:scale(0)}}
+@keyframes hush{to{transform:scale(0)}}
 .bubble h2{margin-bottom:.25rem}
 .bubble>div{display:flex;align-items:center;justify-content:flex-end;gap:.25rem;margin-top:.75rem}
 .bubble span{display:flex;gap:.3125rem;margin-right:auto}
