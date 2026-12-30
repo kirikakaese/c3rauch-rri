@@ -129,5 +129,9 @@
   { "version": "3.4.2", "title": "The box shuts behind it", "body": [
     "- When the eyes go for a walk on Home, their box now switches off like an old screen, and on again once they are back.",
     "- The eyes can talk: what used to be plain text above them is now a speech bubble."
+  ] },
+  { "version": "3.5", "title": "Say hi to Kiek", "body": [
+    "- The eyes on Home have a name: Kiek, from the Hamburg word for having a look.",
+    "- Kiek now does the tutorial. New here? You meet right after signing up. Everyone else: Me, then \"Show the tour\"."
   ] }
 ]

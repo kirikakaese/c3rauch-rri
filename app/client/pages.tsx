@@ -105,8 +105,14 @@ const Pair = ({ gap }: { gap: number }) => <g class="pair">{[-1, 1].map(m => <g 
   <path class="pale-fill" d="M0 21.5C15.3 21.5 29.4 13.2 37 0 29.4-13.3 15.3-21.5 0-21.5S-29.4-13.3-37 0C-29.4 13.2-15.3 21.5 0 21.5Z" /><g class="gaze"><circle r="14.7" /></g>
   <g class="up"><path class="dark" d="M-45-90H45v65H-45z" /></g><g class="low"><ellipse class="dark" cy="60" rx="48" ry="34" /></g></g></g></g>)}</g>
 
+/** Kiek, who lives in the box. The body is long, so its end never shows. */
+export function Kiek() {
+  const id = useId() // two may be around, and a hidden one clips everything away
+  return <svg viewBox="-104 -52 208 900"><path class="skin" d="M-100 900V-20L-72-48H72L100-20V900Z" /><clipPath id={id}><path d="M-98 900V-20L-71-46H71L98-20V900Z" /></clipPath><g clip-path={`url(#${id})`}><g transform="translate(0 -4)"><Pair gap={46} /></g></g></svg>
+}
+
 type Visit = { at: 'bar' | 'edge' | 'sky'; n: number }
-/** Whoever lives in the box plays hide and seek: over the bar when somebody calls, behind the street
+/** Kiek plays hide and seek: over the bar when somebody calls, behind the street
  *  when somebody arrives, and in between now and then. Not for people who turned off animations. */
 function useVisits(call: string, came: string) {
   const [visit, setVisit] = useState<Visit | null>(null), n = useRef(0), sky = useRef(0)
@@ -121,11 +127,11 @@ function useVisits(call: string, came: string) {
   }, [visit])
   return { visit, gone: () => setVisit(null) }
 }
-/** One visit. A tap scares it away. The body is long, so its end never shows. */
+/** One visit. A tap scares it away. */
 function Peek({ visit, mood, gone }: { visit: Visit; mood: Mood; gone: () => void }) {
   const [scared, setScared] = useState(false)
   return <div class={`visitor at-${visit.at}${scared ? ' scared' : ''}`} aria-hidden="true"><div onAnimationEnd={e => e.target === e.currentTarget && gone()}>
-    <i class={'eyes ' + mood} onClick={() => setScared(true)}><svg viewBox="-104 -52 208 900"><path class="skin" d="M-100 900V-20L-72-48H72L100-20V900Z" /><clipPath id="head"><path d="M-98 900V-20L-71-46H71L98-20V900Z" /></clipPath><g clip-path="url(#head)"><g transform="translate(0 -4)"><Pair gap={46} /></g></g></svg></i></div></div>
+    <i class={'eyes ' + mood} onClick={() => setScared(true)}><Kiek /></i></div></div>
 }
 
 /** The box with eyes from the 40C3 style guide, on an empty Home. A tap annoys them. `out`: gone visiting, the box is shut. */

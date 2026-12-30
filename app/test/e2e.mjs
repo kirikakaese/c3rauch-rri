@@ -65,6 +65,9 @@ async function phone(lang) {
     await splash.waitFor({ state: 'detached' })
     // The tour points at one thing after the other, once.
     const tour = page.locator('.tour')
+    await tour.getByRole('heading', { name: /Kiek/ }).waitFor()
+    if (handle === 'kippe') await shot('tour-0')
+    await tour.locator('.primary').click()
     for (let i = 1; i <= 5; i++) {
       await tour.getByRole('img', { name: i + '/5' }).waitFor()
       if (handle === 'kippe') await shot('tour-' + i)
