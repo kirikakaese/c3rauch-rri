@@ -917,7 +917,7 @@ test('badges: kept once the next event begins, with the numbers from then, and c
 })
 
 test('closing the event: only by the admin, ends everything that runs, opens the Wrapped, can be undone', async () => {
-  const { user, call, here, group, db } = setup(['boss'], Date.now() + 1e9), boss = user('boss'), mod = user('mod'), a = user('a1')
+  const { user, call, here, group, remind, db } = setup(['boss'], Date.now() + 1e9), boss = user('boss'), mod = user('mod'), a = user('a1')
   db.run("UPDATE users SET role = 'mod' WHERE id = ?", mod.id)
   const g = await group(a, mod)
   assert.equal((await a.do('POST', `/groups/${g.id}/plan`, { area: A, open: false, at: Date.now() + 3600_000 })).status, 200)
@@ -930,7 +930,14 @@ test('closing the event: only by the admin, ends everything that runs, opens the
   const s = await a.state()
   assert.deepEqual([s.closed, s.checkin, s.alerts, s.lost], [true, null, [], []])
   assert.equal((await call('', 'GET', '/config')).body.closed, true)
-  assert.ok((await call('', 'GET', '/bulletin')).body, 'a last report')
+  const reports = () => db.all("SELECT id FROM notices WHERE id LIKE 'rri-%'").map(r => r.id)
+  const final = (await call('', 'GET', '/bulletin')).body
+  assert.equal(final.title, 'Der 40C3 ist vorbei: der Abschlussbericht')
+  assert.doesNotMatch(final.body, /Check-ins|Zigaretten|null/, 'nothing from fewer than 5 people')
+  // What an older version posted when closing goes, and nothing comes after the end, not even in the evening of an event day.
+  db.run("INSERT INTO notices VALUES ('rri-2026-12-31',NULL,NULL,'','{}','',1,NULL,'')")
+  for (const day of ['2026-12-30', '2026-12-31', '2027-01-05']) remind(Date.parse(day + 'T21:00:00+01:00'))
+  assert.deepEqual(reports(), ['rri-end-40c3'])
   assert.ok((await a.do('GET', '/news')).body.some((n: any) => n.title === 'Treffen fällt aus'))
   assert.equal((await here(a)).status, 409)
   for (const [path, json] of [['/lost', { area: A }], ['/groups', { name: 'x' }], [`/groups/${g.id}/plan`, {}], ['/clink', { userId: mod.id }]] as const)
@@ -940,6 +947,15 @@ test('closing the event: only by the admin, ends everything that runs, opens the
   assert.equal((await a.do('POST', '/smokes', { n: 1 })).status, 200)
   await boss.do('PUT', '/admin/closed', { on: false })
   assert.equal((await here(a)).status, 200)
+  assert.deepEqual(reports(), [], 'not the end after all')
+  for (const u of ['b1', 'b2', 'b3', 'b4', 'b5'].map(user)) {
+    db.run("INSERT INTO tally VALUES (?, ?, 4)", u.id, 'at:' + A)
+    db.run("INSERT INTO smokes VALUES (?, '2026-12-29', 3)", u.id)
+  }
+  await boss.do('PUT', '/admin/closed', { on: true })
+  assert.match((await call('', 'GET', '/bulletin')).body.body, /^.*:\n15 Zigaretten\n20 Check-ins\n.*Vollster Platz: .*, 20 Check-ins\n/s)
+  await a.do('PUT', '/me/lang', { lang: 'en' })
+  assert.equal((await a.do('GET', '/news')).body.find((n: any) => n.id === 'rri-end-40c3').title, '40C3 is over: the final report')
 })
 
 test('collection folders: every design once, on both sides, and a removed drawing goes from them too', async () => {

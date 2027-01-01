@@ -4,14 +4,14 @@ import { randomUUID } from 'node:crypto'
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { designText, isDrawing, lighterFor, parseDesign, SPECIAL, widened } from '../shared/lighter.ts'
-import { ALL_TAGS, ANSWERS, DURATIONS, EVENT_DAYS, EVENT_END, MAP, MAX_TAGS, type Status, VISIBILITIES } from '../shared/model.ts'
+import { ALL_TAGS, ANSWERS, DURATIONS, EVENT_DAYS, EVENT_END, EVENT_ID, MAP, MAX_TAGS, type Status, VISIBILITIES } from '../shared/model.ts'
 import { authRoutes, findSession, leaveGroup, requireFresh } from './auth.ts'
 import { Busy, token } from './crypto.ts'
 import { ALERT_KEEP, type Db, isClosed, type Row } from './db.ts'
 import { body, type Config, type Ctx, type Deps, type Env, Fail, limiter, oneOf, text } from './http.ts'
 import { live } from './live.ts'
 import { allowedEndpoint, type Message, pusher, type Pusher } from './push.ts'
-import { adminPlaces, adminStats, board, collection, common, defaultCode, figures, flirts, lastBulletin, members, news, places, profile, publicStats, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped, person } from './view.ts'
+import { adminPlaces, adminStats, board, collection, common, defaultCode, figures, finalFigures, flirts, lastBulletin, members, news, places, profile, publicStats, REACHABLE, smokes, state, tally, today, visibleCheckin, wrapped, person } from './view.ts'
 
 const MIN = 60_000
 const MAX_MEMBERS = 50
@@ -501,16 +501,21 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     db.run('DELETE FROM alerts WHERE id = ?', plan.id)
     return ok(c)
   })
-  /** The institute reports once a day in the evening, and one last time when the event closes. */
+  const FINAL = 'rri-end-' + EVENT_ID
+  /** The institute reports on each evening of the event, and one last time once it is closed. After that it is silent. */
   const report = (now = Date.now()) => {
-    const day = today(now), id = 'rri-' + day
+    const closed = isClosed(db)
+    if (!closed && !(EVENT_DAYS.includes(today(now)) && Number(hour.format(now)) >= 20)) return
+    const id = closed ? FINAL : 'rri-' + today(now)
+    // Closing used to post one more daily report, even days after the event.
+    if (closed) db.run("DELETE FROM notices WHERE id LIKE 'rri-2%' AND id > ?", 'rri-' + EVENT_DAYS.at(-1))
     // Remembered next to the patch notes, so that a deleted one does not come back.
-    if (db.run('INSERT OR IGNORE INTO changelog VALUES (?)', id)) db.run("INSERT INTO notices VALUES (?,NULL,NULL,'',?,'',?,NULL,'')", id, JSON.stringify(figures(db, cfg.areas, now)), now)
+    if (db.run('INSERT OR IGNORE INTO changelog VALUES (?)', id)) db.run("INSERT INTO notices VALUES (?,NULL,NULL,'',?,'',?,NULL,'')", id, JSON.stringify(closed ? finalFigures(db, cfg.areas) : figures(db, cfg.areas, now)), now)
   }
   const hour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' })
   /** Reminds everyone who is coming 10 minutes before, and counts the meetup once it starts. Called every minute. */
   const remind = (now = Date.now()) => {
-    if (EVENT_DAYS.includes(today(now)) && Number(hour.format(now)) >= 20 && !isClosed(db)) report(now)
+    report(now)
     for (const plan of db.all('SELECT a.* FROM alerts a JOIN users u ON u.id = a.sender_id WHERE a.planned = 1 AND a.starts_at <= ? AND u.suspended = 0', now + 10 * MIN)) {
       db.run('UPDATE alerts SET planned = 2 WHERE id = ?', plan.id)
       changed()
@@ -615,14 +620,19 @@ export function createApp(db: Db, cfg: Config, push: Pusher = pusher({ db, cfg }
     const on = oneOf((await body(c)).on, [true, false])
     if (on === isClosed(db)) return ok(c)
     logged(c, on ? 'closed' : 'opened')
-    if (!on) db.run("DELETE FROM settings WHERE key = 'closed'")
+    if (!on) {
+      db.run("DELETE FROM settings WHERE key = 'closed'")
+      // Not the end after all, so the next one counts again.
+      db.run('DELETE FROM notices WHERE id = ?', FINAL)
+      db.run('DELETE FROM changelog WHERE version = ?', FINAL)
+    }
     else {
       callOff('', '1')
-      report()
       db.tx(() => {
         for (const t of ['alerts', 'checkins', 'lost']) db.run(`DELETE FROM ${t}`)
         db.run("INSERT INTO settings VALUES ('closed', ?)", String(Date.now()))
       })
+      report()
     }
     return ok(c)
   })

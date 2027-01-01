@@ -1,4 +1,5 @@
 // Two phones, real browser, virtual passkeys. Set SHOTS=<folder> to keep screenshots.
+import { ms, shift } from './clock.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,7 +12,7 @@ import { totp, totpStep } from '../server/crypto.ts'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
 const PORT = 8799, ORIGIN = `http://localhost:${PORT}`, data = mkdtempSync(join(tmpdir(), 'kippr-'))
-const server = spawn(process.execPath, [join(import.meta.dirname, '../server/index.ts')],
+const server = spawn(process.execPath, ['--import', join(import.meta.dirname, 'clock.mjs'), join(import.meta.dirname, '../server/index.ts')],
   { env: { ...process.env, NODE_ENV: 'test', KIPPR_DEV: '1', PORT, KIPPR_ORIGIN: ORIGIN, KIPPR_DATA: data, KIPPR_ADMINS: 'boss', KIPPR_WRAPPED_AT: '2026-01-01' }, stdio: ['ignore', 'pipe', 'inherit'] })
 await new Promise((ok, fail) => { server.stdout.once('data', ok); server.once('exit', () => fail(new Error('server exited'))) })
 const browser = await chromium.launch()
@@ -19,6 +20,7 @@ const problems = []
 
 async function phone(lang) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, locale: lang })
+  await ctx.addInitScript(shift, ms)
   const page = await ctx.newPage()
   page.setDefaultTimeout(8000)
   page.on('pageerror', e => problems.push(String(e)))
@@ -752,7 +754,7 @@ try {
   assert.equal(await b.page.locator('nav a').count(), 3)
   await b.shot('goodbye')
   await b.page.goto(ORIGIN + '/app/news')
-  await b.page.getByText(/^Institute bulletin/).waitFor()
+  await b.page.getByText('40C3 is over: the final report').waitFor()
   await b.shot('bulletin')
   await a.page.goto(ORIGIN + '/app/stats/wrapped')
   await a.tap('Anlegen')

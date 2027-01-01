@@ -1,7 +1,7 @@
 // Everything one person may see about others is decided here, for the API and the live stream alike.
 import type { AdminPlace, AdminStats, Alert, Area, Board, Collection, Everyone, Lost, Me, Meets, Notice, Person, PersonPage, Place, Profile, Ranked, Smokes, Splash, State, Wrapped } from '../shared/model.ts'
-import { bulletin, type Figures } from '../shared/bulletin.ts'
-import { EVENT_DAYS, EVENT_END } from '../shared/model.ts'
+import { bulletin, type Figures, type Final } from '../shared/bulletin.ts'
+import { EVENT_DAYS, EVENT_END, EVENT_ID } from '../shared/model.ts'
 import { type Db, isClosed, type Row } from './db.ts'
 
 export const ALERT_SHOWN = 30 * 60_000
@@ -205,13 +205,19 @@ export function figures(db: Db, base: Area[], now = Date.now()): Figures {
   return {
     day, smoked: smoked(day), before: smoked(today(now - 86400_000)), people: Math.max(1, db.get('SELECT count(*) n FROM users')!.n),
     joined: db.all('SELECT created_at FROM users WHERE created_at > ?', now - 86400_000).filter(r => today(r.created_at) === day).length,
-    area: area ? { de: area.own ? area.name_de : `Bereich ${area.code}`, en: area.own ? area.name_en : `Area ${area.code}`, n: coarse(top.n) } : null,
+    area: area ? named(area, coarse(top.n)) : null,
   }
+}
+const named = (p: ReturnType<typeof places>[number], n: number) => ({ de: p.own ? p.name_de : `Bereich ${p.code}`, en: p.own ? p.name_en : `Area ${p.code}`, n })
+/** The event in numbers, the same as in the Wrapped of everyone. */
+export function finalFigures(db: Db, base: Area[]): Final {
+  const { people, smoked, checkins, meets, clinks, spots: [top] } = everyone(db, base)
+  return { event: EVENT_ID, people, smoked, checkins, meets, clinks, spot: top ? named(places(db, base).find(p => p.slug === top.area)!, top.n) : null }
 }
 /** Bulletins are posts to everyone that hold figures instead of text, so that everyone reads them in their language. */
 const isBulletin = (n: Row) => n.id.startsWith('rri-')
 export const lastBulletin = (db: Db, lang: string) => {
-  const n = db.get("SELECT body FROM notices WHERE id LIKE 'rri-%' AND user_id IS NULL ORDER BY id DESC LIMIT 1")
+  const n = db.get("SELECT body FROM notices WHERE id LIKE 'rri-%' AND user_id IS NULL ORDER BY created_at DESC LIMIT 1")
   return n ? bulletin(JSON.parse(n.body), lang) : null
 }
 

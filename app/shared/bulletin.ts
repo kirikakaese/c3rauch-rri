@@ -1,4 +1,8 @@
-// The institute's daily report. The numbers are real totals, the concern is not.
+// The institute reports on each day of an event, and once more when it is over. The numbers are real totals, the concern is not.
+import type { Everyone } from './model.ts'
+
+/** What is left of an event. `spot` is the busiest one. */
+export type Final = Pick<Everyone, 'people' | 'smoked' | 'checkins' | 'meets' | 'clinks'> & { event: string; spot: Figures['area'] }
 export type Figures = {
   day: string
   /** Null while fewer than 5 people count, rounded to 5. */ smoked: number | null; before: number | null
@@ -7,8 +11,29 @@ export type Figures = {
 }
 const pick = <T>(list: T[], day: string) => list[Number(day.slice(8)) % list.length]!
 
-export function bulletin(f: Figures, lang: string): { title: string; body: string } {
-  const en = lang === 'en', per100 = f.smoked === null ? 0 : Math.round(f.smoked / f.people * 100)
+/** A number nobody may see, because too few people made it, is left out. */
+function final(f: Final, en: boolean) {
+  const name = f.event.toUpperCase(), line = (n: number | null, de: string, english: string) => !!n && `${n} ${en ? english : de}`
+  return {
+    title: en ? `${name} is over: the final report` : `Der ${name} ist vorbei: der Abschlussbericht`,
+    body: [
+      en ? 'The institute has added everything up:' : 'Das Institut hat alles zusammengezählt:',
+      line(f.smoked, 'Zigaretten', 'cigarettes'),
+      line(f.checkins, 'Check-ins', 'check-ins'),
+      line(f.meets, 'Treffen', 'meetups'),
+      line(f.clinks, 'Feuerzeug-Bekanntschaften', 'pairs who clinked lighters'),
+      line(f.people, 'Leute auf Kippr', 'people on Kippr'),
+      f.spot && (en ? `Busiest spot: ${f.spot.en}, ${f.spot.n} check-ins` : `Vollster Platz: ${f.spot.de}, ${f.spot.n} Check-ins`),
+      en ? 'The institute is going back inside. It reports again at the next event.' : 'Das Institut geht wieder rein. Es meldet sich beim nächsten Event.',
+      en ? 'Real numbers, fake institute. Smoking kills, that part is true.' : 'Zahlen echt, Institut nicht. Rauchen tötet, das stimmt wirklich.',
+    ].filter(Boolean).join('\n'),
+  }
+}
+
+export function bulletin(f: Figures | Final, lang: string): { title: string; body: string } {
+  const en = lang === 'en'
+  if ('event' in f) return final(f, en)
+  const per100 = f.smoked === null ? 0 : Math.round(f.smoked / f.people * 100)
   const date = new Date(f.day + 'T12:00:00Z').toLocaleDateString(en ? 'en-GB' : 'de-DE', { day: 'numeric', month: 'long' })
   const change = f.smoked === null || f.before === null ? 0 : f.smoked - f.before, n = Math.abs(change)
   const lines = en ? [

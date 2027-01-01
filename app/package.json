@@ -25,7 +25,7 @@
     "dev": "KIPPR_DEV=1 node --watch server/index.ts & vite",
     "build": "tsc && vite build",
     "start": "node server/index.ts",
-    "test": "tsc && node --test 'test/*.test.ts'",
+    "test": "tsc && node --import ./test/clock.mjs --test 'test/*.test.ts'",
     "e2e": "vite build && node test/e2e.mjs",
     "areas": "node scripts/areas.ts",
     "keys": "node scripts/keys.ts",

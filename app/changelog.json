@@ -132,6 +132,9 @@
   ] },
   { "version": "3.5", "title": "Say hi to Kiek", "body": [
     "- The eyes on Home have a name: Kiek, from the Hamburg word for having a look.",
-    "- Kiek now does the tutorial. New here? You meet right after signing up. Everyone else: Me, then \"Show the tour\"."
+    "- Kiek now does the tutorial. You meet at the next event."
+  ] },
+  { "version": "3.5.1", "title": "The institute goes back inside", "body": [
+    "- The institute only reports during an event now. Once it is over, there is one final report with the numbers of the whole event."
   ] }
 ]
